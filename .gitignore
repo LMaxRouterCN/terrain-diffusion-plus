@@ -125,3 +125,5 @@ bin/
 .cursor/
 .vscode/
 libs/
+# PokerAgent 代理的回收站目录 (框架删除文件时的中转站, 仅本机有意义, 不入库)
+.agent_trash/
