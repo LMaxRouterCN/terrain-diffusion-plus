@@ -40,7 +40,7 @@ sourceSets {
         }
         resources {
             setSrcDirs([])
-            terrainDiffusionAddVersionOnlyCommonResources(delegate, 'main')
+            terrainDiffusionAddCommonOverlay(delegate, 'main', 'resources')
         }
     }
     client {
