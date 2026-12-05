@@ -60,6 +60,11 @@ public final class TerrainDiffusionConfig {
     private static final boolean DEFAULT_WARM_MOUNTAINS_ENABLED = true;
     /** C per km the warm-mountain belts ease the lapse rate towards; -6.5 is the normal rate. */
     private static final float DEFAULT_WARM_MOUNTAIN_LAPSE_C_PER_KM = -1.5f;
+    /**
+     * Fallback for {@code world_scale.default}. 2 is the scale every world generated before the
+     * per-world scale record existed was built at, so it is the only value that can never seam.
+     */
+    private static final int DEFAULT_WORLD_SCALE = 2;
 
     static {
         loadDefaults();
@@ -523,6 +528,15 @@ public final class TerrainDiffusionConfig {
                 DEFAULT_WARM_MOUNTAIN_LAPSE_C_PER_KM, -12f, 12f);
     }
 
+    /**
+     * Configured default terrain scale ({@code world_scale.default}), 1..6. It pre-fills the world
+     * creation screen and is the scale of brand-new worlds on dedicated servers, where no creation
+     * screen exists. Worlds that already carry a recorded scale ignore it. Clamped at the call
+     * site by {@code WorldScaleManager}, which owns the valid range.
+     */
+    public static int worldScaleDefault() {
+        return readInt("world_scale.default", DEFAULT_WORLD_SCALE);
+    }
     private static void loadDefaults() {
         boolean loadedFromResource = false;
         try (InputStream in = TerrainDiffusionConfig.class.getResourceAsStream(RESOURCE_PATH)) {

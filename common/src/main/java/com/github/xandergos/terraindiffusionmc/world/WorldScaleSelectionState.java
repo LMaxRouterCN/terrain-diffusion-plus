@@ -27,9 +27,14 @@ public final class WorldScaleSelectionState {
         return settings == null ? null : settings.scale();
     }
 
+    /**
+     * Scale the creation screen pre-fills its input with: the selection the player already
+     * confirmed this session, otherwise the configured default ({@code world_scale.default}).
+     * Pre-filling is display-only -- nothing is stored unless the screen's Done button is pressed.
+     */
     public static int getPendingScaleOrDefault() {
         PendingSettings settings = PENDING_SETTINGS.get();
-        return settings == null ? WorldScaleManager.DEFAULT_SCALE : settings.scale();
+        return settings == null ? WorldScaleManager.getConfiguredDefaultScale() : settings.scale();
     }
 
     public static boolean getPendingBlockLowAltitudeSourcesOrDefault() {
