@@ -7,8 +7,8 @@ tag: Minecraft, VS2, bug根因, mod兼容, 哨兵坐标
 tag: Minecraft, VS2, 用户偏好, 修复路线
 <!-- END:002 -->
 <!-- ID:003 -->
-Max 的待办/备忘录是单文件扁平记录,路径: D:\Documents\my\日常\!备忘录-剪贴板-随笔记-待办_不要删除这个文件.md (约5.6KB@2026-10-19,持续增长)。标记约定: 无前缀=未完成,勾=完成,叉=决定不做,半勾=进行中,圈=搁置/纠结,可多个按时间序。分类: 杂乱/整合包/pokeragent(本地D:\Documents\my\Poker Agent)/mc模组(本地D:\Documents\mcmod)/tht(TansHugeTrees)/emi(LMaxs-EMI-Fork)。统计基准(2026-10-19): 勾6项(下界合金掉落物、Log Filter注释、create覆盖挪回收站、旧记号转义迁移、ae2合成卡住破案=根因ae2vm、EmiScrollGridFix); 半勾3项(ae2/emi回退决策、pipez fork、td×vs2兼容半成); 叉1项(AppliedCannon)。条目无时间戳,除pokeragent分区两条(先create回收站后转义迁移)外完成先后不可考,用时重读文件为准,勿信统计快照。
-tag: 待办文件, 备忘录路径
+Max 的待办/备忘录是单文件扁平记录,路径: D:\Documents\my\日常\置顶\!备忘录-剪贴板-随笔记-待办_不要删除这个文件.md (约19.9KB@2026-11下旬,持续增长)。注意: 原路径 D:\Documents\my\日常\ 下的同名文件已不存在,只留了一个零字节的占位txt写着"备忘录,笔记,提示词已经迁入置顶文件夹内",文件实际位于 置顶\ 子目录内。"置顶"文件夹内还有: aiagent代码提示词.md(33.7KB), ai代码提示词.md(14.9KB), ai通用提示词.md(11.4KB), 生物掉落物合理化.md(20KB)。标记约定: 无前缀=未完成,✔=完成,❌=决定不做,➖=部分完成,⭕=搁置/纠结中,🟡=进行中,⚠️=特殊注意,可多个按时间序。分类: 杂乱/整合包(Integrated Revolution 2040,E:\MC\.minecraft\versions\Industrial Revolution 2040)/pokeragent(本地D:\Documents\my\Poker Agent)/mc模组(本地D:\Documents\mcmod)/tht(TansHugeTrees,https://github.com/LMaxRouterCN/TansHugeTrees)/emi(LMaxs-Recipe-Viewer)/Terrain diffusion(https://github.com/LMaxRouterCN/terrain-diffusion-plus)/tdh(terrain-diffusion-horizons,https://github.com/LMaxRouterCN/terrain-diffusion-horizons)。
+tag: 待办文件，备忘录路径
 <!-- END:003 -->
 <!-- ID:004 -->
 2026-10-18 02:17 审查结论: 爆炸效果重写与大火燃烧重构在本地为纯绿地项目, mcmod全部项目过目加全盘检索AppliedCannon零命中, 无任何现有代码。可行性报告落盘于 D:\Documents\my\日常\爆炸大火-可行性审查\爆炸与大火-可行性审查报告.md。核心: 爆炸=射线改体积场, ExplosionEvent.Start取消加getToBlow填充, 零mixin, 中等难度, 建议先行; 大火=燃烧管线, 架构决策留给max: chunk级SavedData燃烧图(推荐) 对比 每方块BE, 中高难度; 两项目共享分帧调度器基建。许可证MPL-2.0, Forge 1.20.1。
@@ -194,8 +194,9 @@ tag: terrain-diffusion-mc，td情报，坑
 tag: td情报, terrain-diffusion-mc, 架构决策, 用户偏好
 <!-- END:044 -->
 <!-- ID:045 -->
-TD fork 构建配方 (2026-11-10 实证): buildForgeWindows 任务必须以 versions\1.20.1 为 cwd 跑, 在 fork 根下报 "Task not found"; gradlew.bat 用 fork 根的那份; 产物在 versions\1.20.1\forge\build\libs\。任务定义不在 vdir 顶层 *.gradle (grep 零命中, 疑在 applied script 或 buildSrc, 未追)。env 四件套: TD_MIRROR=1 / GRADLE_USER_HOME=F:\MOVED\.gradle / JAVA_HOME=E:\Java\Zulu\zulu-17 / TEMP=TMP=D:\temp。构建时长约 2.5 分钟。
-tag: 构建坑, terrain-diffusion-mc, buildForgeWindows
+TD fork 构建配方 (2026-11-10实证, 2026-12-05补充): buildForgeWindows 任务必须以 versions\1.20.1 为 cwd 跑, 在 fork 根下报 "Task not found"; gradlew.bat 用 fork 根的那份; 产物在 versions\1.20.1\forge\build\libs\。任务定义不在 vdir 顶层 *.gradle (grep 零命中, 疑在 applied script 或 buildSrc, 未追)。env 四件套: TD_MIRROR=1 / GRADLE_USER_HOME=F:\MOVED\.gradle / JAVA_HOME=E:\Java\Zulu\zulu-17 / TEMP=TMP=D:\temp。构建时长约 2.5 分钟。
+[2026-12-05补充] 单独验证公共模块: 同配方下跑 :common:compileJava 即可(43s), settings.gradle按任务名按需include——任务名不含forge/fabric时两个loader模块不配置,绕开NeoForge依赖解析。注意: compileJava依赖createMinecraftArtifacts(NeoForm运行时), 冷缓存下 --offline 会因缺 asm-commons-9.5 / commons-collections-3.2.2 失败, 联网跑一次补齐缓存(F:\MOVED\.gradle)后即可离线。另: 编译前有 terrainDiffusionSyncCommonMainJavaOverlay 任务, 把fork根 common/ 的源码同步到 versions/1.20.1/common/——改公共代码只改fork根 common/ 即可。
+tag: 构建坑, terrain-diffusion-mc, buildForgeWindows, compileJava
 <!-- END:045 -->
 <!-- ID:046 -->
 TD 种子架构 (2026-11-10 D5-U4 实测二次反转后修正): 管线随机源全链条吃 seed (coarse L195 seed / L211 seed+1, latent seed+5819/5820, decoder seed+5819, 均为管线seed+用途偏移, 接线本身健康)。**2026-11-10 04:1x max 实测: codec 修复后存读不崩 (codec 案结案), 但新世界地形+出生点与旧世界全同 → "level.dat 写残致 seed 复用/两案合并"结论被实测推翻, 种子案独立重开**。铁证: 地形+spawn 全同 = pipeline 眼中 seed 恒定。分水岭 = max 对两个世界各输 /seed 对报 (seed 同=创建侧, seed 异=传递链断)。新嫌疑: ①两世界 seed 本就相同 ②pipeline 构造时 seed 来源 (biome source ctor?) ③init/setSeed 触发时机晚于地形/spawn 计算 ④静态单例不随世界重建 ⑤config 固定 seed 项。**新雷: fork 根下 common/ 与 versions\1.20.1\common/ 双源码副本, 构建用后者, D5-U1/U2 侦查读的是前者, 同步性 D5-U4 hash 钉死中**。磁盘缓存 TileKey 含 seed 无污染 (此结论不受影响)。
@@ -308,3 +309,17 @@ tag: DH加速, td情报, 可行性报告, mc模组, DistantHorizons
 2026-11-14 is_overworld 案修复落地(实测清单第7项): versions/1.20.1/common/.../data/minecraft/tags/worldgen/biome/is_overworld.json, 113条=原版53(实锤提取自mcp_config client.jar)+TD新增60。关键教训: catalog 的 canGenerateOverworld 布尔字段是权威过滤器(与kind分布完全对齐), 枚举群系做tag必须滤它——首版全量124混入NETHER/END/VOID 11条, mod datapack 全世界加载会污染原版地狱的 is_overworld 过滤(矿石往地狱灌)。BOP交互: replace:false 若为跨包union(待实测验证)则同名tag共存无冲突。1.21.x同病留移植。
 tag: td情报, terrain-diffusion-mc, 矿石锚点, 坑
 <!-- END:070 -->
+<!-- ID:071 -->
+2026-11-14 S1 侦查首获(Distant Diffusion 立项夜, 名字后被 max 否决待重命名):
+1) DH jar 位置: TEST 1.20.1-Forge_47.4.10 实例 mods 内为 2.3.2-b-1.20.1-forge-fabric(开发目标); Industrial Revolution 2077 实例有 DH 3.0.3-b-1.21.1(将来 1.21 移植素材); 另 High Stakes/IR2040/backup 各有 2.3.2-b 副本.
+2) TD WorldPipeline (com.github.xandergos.terraindiffusionmc.pipeline) 是 overlay 生成文件, src 无源码, 仅存在于 versions/1.20.1/{common,forge}/build/generated/terrain-diffusion-overlay/ 下; 872 行, public final class, 构造器 public x2 (seed,models / seed), get(i1,j1,i2,j2,withClimate[,blocksPerNativePixel])/setSeed/getSeed/getCoarseSlice/getLatentElevation/getLatentClimate/clearCaches/close 全 public -> DH 桥接可能不需要 Accessor mixin, 直接调用+截现成实例即可; 三方发行同模板生成 = 签名天然一致.
+tag: DH加速, DistantHorizons, td情报, terrain-diffusion-mc
+<!-- END:071 -->
+<!-- ID:072 -->
+[2026-12-05] max口述: tdh(terrain-diffusion-horizons, 给DistantHorizons用的加速模组)已经干完了,是在另一个会话里完成的。此前带"DH加速"标签的侦查记忆(WorldPipeline公开面/overlay生成文件/DH jar定位等)均为历史归档,不再对应进行中的任务,无需继续推进。备忘录里"✔尝试做个给dh用的加速模组"的勾与此一致。
+tag: DH加速, terrain-diffusion-horizons, 项目状态
+<!-- END:072 -->
+<!-- ID:073 -->
+[2026-12-05] junction问题已全仓统一解决(改动出处: 备忘录甲案草案,max批准抽工具类)。方案: 新建common/.../platform/Directories.java,静态方法createIfAbsent(Path): 先Files.isDirectory(默认跟随链接,存活junction/真目录/不存在三态判定皆正确)再createDirectories,返回Path。详细背景(junction共享模型场景/JDK17抛FileAlreadyExistsException而JDK21幂等——此版本差异出自草案,未实测,守卫写法不依赖其成立)写在类javadoc。全部10个调用点已统一: ModelAssetManager(模型目录,原暴露面最大处)、BiomeCatalogSmokeTest×2、TerrainBiomeRegistry、TerrainDiffusionConfig×2、CoarseDrainageProvider、HydrologyProvider、BiomeClassifierBenchmark、OnnxModel、CarverAltitudeRules,各文件均已加import com.github.xandergos.terraindiffusionmc.platform.Directories。NoiseProbe(tools/biome-lab)跳过: 独立工具不依赖主工程。规范: 本仓以后新建目录一律走Directories.createIfAbsent,禁止再直接Files.createDirectories(工具类自身除外)。已编译验证: 2026-12-05 versions\1.20.1下 :common:compileJava BUILD SUCCESSFUL。未push(等max决定)。
+tag: terrain-diffusion-mc, 坑，bug根因，Windows, junction
+<!-- END:073 -->
