@@ -264,3 +264,17 @@ fork（derekvawdrey）已交付：河流/湖泊、雪深分层、y 路由地下�
 - [ ] 部署: 随下次 jar 重构建进产物, 不需新世界
 - [ ] BOP 交互备案: replace:false 合并语义若为跨包 union (待验证) 则与 BOP 同名 tag 无冲突, 若整文件覆盖则 catalog 外 BOP 群系掉 tag; 第 8 项实测一并验
 - [ ] 1.21.1/1.21.11 同病移植 (1.21.2+ 有 tag 追加语法, 届时增量式更干净)
+
+## D9 (2026-12-05) - 默认缩放可配置 / 配置双语 / 三版本配置统一
+
+- [x] 新世界默认地形缩放可配置 (b4ef710): 新增配置键 world_scale.default (取值 1..6, 默认 2)。创建世界界面的缩放输入框预填该值; 专用服务器没有创建界面, 新建世界时直接取该值。缩放记录系统出现之前的老世界 (有区块、无缩放记录) 始终按 2 读取, 不受该键影响。改动文件: 根 common 的 TerrainDiffusionConfig / WorldScaleSelectionState, 以及三个 MC 版本各自的 WorldScaleManager。
+- [x] 配置文件双语化 (b4ef710): terrain-diffusion-mc.properties 每个配置项改为"先中文说明, 后附英文原文"。
+- [x] 三版本配置统一 (f77dbb8):
+  - 起因: 三个版本目录各放一份 terrain-diffusion-mc.properties, 靠手工保持同步, 已经漂移出漏键 (统一前键数: 1.20.1 = 40, 1.21.1 = 39, 1.21.11 = 36; 统一后 41)。
+  - 做法: 统一文件放在 common/src/main/resources/terrain-diffusion-mc.properties (根 common, 全仓唯一一份); 三份版本副本删除; versions/1.20.1、1.21.1、1.21.11 的 common/build.gradle 里 main resources 的接线由 terrainDiffusionAddVersionOnlyCommonResources 改为 terrainDiffusionAddCommonOverlay (每个文件改一行; client resources 的接线不动)。
+  - 接线语义 (改后): 主资源 = 根 common/src/main/resources 共享 + 版本目录 versions/X/common/src/main/resources 下的同名文件覆盖。以后某个版本需要差异配置, 在该版本目录放一份同名文件即可, 不用改构建脚本。注意: 根 common/src/main/resources 下的任何文件现在都会进入三个版本的主资源; 目前该目录只有 biome_catalog.json (三个版本目录各有副本覆盖它, 现有行为不变) 和本配置文件。
+  - 统一文件相对三份原文件的变化: caves.bundled_cave_mod=true 补齐 (原先只有 1.21.1 有); caves.mountain_caverns.chance 统一为 15 (1.21.1 / 1.21.11 原为 30); caves.mountain_caverns 与 caves.surface_shell / caves.surface_shell.thickness 补齐 (1.21.11 原缺); surface_shell 两键的注释写明暂时只在 1.20.1 构建中实现; bundled_cave_mod 的注释不再写"打包在本 jar 内" (这句只在 1.20.1 构建上成立, 见 versions/1.20.1/build.gradle 的 include / jarJar 依赖; 1.21.x 的构建脚本里没有 Better Caves 依赖), 改为说明该键控制 Better Caves 的雕刻器是否参与生成。
+- [x] 验证 (仅 1.20.1): compileJava 通过 (默认缩放改动); processResources 的输出文件与统一源文件 SHA256 一致。
+- [ ] 1.21.1 / 1.21.11 未编译验证: NeoForge 依赖仓库不可达, 离线构建也没有缓存。WorldScaleManager 改动里的 getWorldPath / LevelResource.ROOT 调用链未经编译器检验; 构建脚本改动与 1.20.1 逐字相同, 只能算旁证, 不等于产物验证。网络恢复后补: 编译 + processResources 产物与源文件比对。
+- [ ] 游戏内验证 (1.20.1 可先做): 新建世界界面的缩放输入框预填 world_scale.default 的值; 改该值后新世界按新值生成; 老世界仍按 2 读取。
+- [ ] 行为变更提示: 1.21.1 / 1.21.11 的新世界, 山体大型洞窟的生成占比由 30 降为 15 (max 12-05 裁决, 与 1.20.1 的 11-09 调校值对齐)。

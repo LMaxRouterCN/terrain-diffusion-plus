@@ -320,6 +320,27 @@ tag: DH加速, DistantHorizons, td情报, terrain-diffusion-mc
 tag: DH加速, terrain-diffusion-horizons, 项目状态
 <!-- END:072 -->
 <!-- ID:073 -->
-[2026-12-05] junction问题已全仓统一解决(改动出处: 备忘录甲案草案,max批准抽工具类)。方案: 新建common/.../platform/Directories.java,静态方法createIfAbsent(Path): 先Files.isDirectory(默认跟随链接,存活junction/真目录/不存在三态判定皆正确)再createDirectories,返回Path。详细背景(junction共享模型场景/JDK17抛FileAlreadyExistsException而JDK21幂等——此版本差异出自草案,未实测,守卫写法不依赖其成立)写在类javadoc。全部10个调用点已统一: ModelAssetManager(模型目录,原暴露面最大处)、BiomeCatalogSmokeTest×2、TerrainBiomeRegistry、TerrainDiffusionConfig×2、CoarseDrainageProvider、HydrologyProvider、BiomeClassifierBenchmark、OnnxModel、CarverAltitudeRules,各文件均已加import com.github.xandergos.terraindiffusionmc.platform.Directories。NoiseProbe(tools/biome-lab)跳过: 独立工具不依赖主工程。规范: 本仓以后新建目录一律走Directories.createIfAbsent,禁止再直接Files.createDirectories(工具类自身除外)。已编译验证: 2026-12-05 versions\1.20.1下 :common:compileJava BUILD SUCCESSFUL。未push(等max决定)。
+[2026-12-05] junction问题已全仓统一解决(改动出处: 备忘录甲案草案,max批准抽工具类)。方案: 新建common/.../platform/Directories.java,静态方法createIfAbsent(Path): 先Files.isDirectory(默认跟随链接,存活junction/真目录/不存在三态判定皆正确)再createDirectories,返回Path。详细背景(junction共享模型场景/JDK17抛FileAlreadyExistsException而JDK21幂等——此版本差异出自草案,未实测,守卫写法不依赖其成立)写在类javadoc。全部10个调用点已统一: ModelAssetManager(模型目录,原暴露面最大处)、BiomeCatalogSmokeTest×2、TerrainBiomeRegistry、TerrainDiffusionConfig×2、CoarseDrainageProvider、HydrologyProvider、BiomeClassifierBenchmark、OnnxModel、CarverAltitudeRules,各文件均已加import com.github.xandergos.terraindiffusionmc.platform.Directories。NoiseProbe(tools/biome-lab)跳过: 独立工具不依赖主工程。规范: 本仓以后新建目录一律走Directories.createIfAbsent,禁止再直接Files.createDirectories(工具类自身除外)。已编译验证: 2026-12-05 versions\1.20.1下 :common:compileJava BUILD SUCCESSFUL。commit: 173d805(代码) + f067d30(案卷), 分支LMax-master。未push。
 tag: terrain-diffusion-mc, 坑，bug根因，Windows, junction
 <!-- END:073 -->
+<!-- ID:074 -->
+[2026-12-05] td fork 默认缩放配置化 + 配置文件双语化落地 (编译通过 :common:compileJava, 未commit):
+- 新配置键 world_scale.default (1-6, 默认2), TerrainDiffusionConfig.worldScaleDefault() 读值; WorldScaleManager.getConfiguredDefaultScale() = clamp(配置值)
+- 世界缩放决策三分支 (WorldScaleManager.initializeForWorld, 三版本同步): pending+全新世界=玩家值; 全新无pending=配置值(专用服务器); 有区块无记录=DEFAULT_SCALE=2 且丢弃残留pending。全新世界判定 = hasGeneratedChunks(): 存档 region/ 目录下无 .mca 文件 (onWorldLoad 早于任何区块生成, 探测可靠); IOException 时保守返回 true (宁让新世界退回2, 不让老世界被错误缩放切缝)
+- 顺带修掉预存在边角bug: 创建界面点完成→取消创建→进入无记录老世界, 残留pending会被老世界吃掉永久写错缩放
+- 创建界面预填: WorldScaleSelectionState.getPendingScaleOrDefault 回退值 DEFAULT_SCALE→getConfiguredDefaultScale() (仅显示, 点完成才写入)
+- 三份 properties 双语化 (中文在前, 英文原文全保留, 键集与值与改前逐键一致, 脚本核对过); 缺键未补: 1.21.1 无 surface_shell 两键, 1.21.11 无 bundled_cave_mod+surface_shell 三键 (对应特性未必在该版本实现, 补了可能是假配置, 待max议)
+- Properties.load 按 ISO-8859-1 读, 中文只在 # 注释行, 加载器跳过注释, 功能无害; 自播种 Files.copy 原样字节复制, 玩家拿到的也是双语
+- 验证边界: 只编译了 1.20.1 (镜像仓只覆盖它); 新代码 API (LevelResource.ROOT/getWorldPath/Files.list) 跨版本稳定但 1.21.x 未实际编译
+tag: td情报，terrain-diffusion-mc，架构决策，配置双语，默认缩放
+<!-- END:074 -->
+<!-- ID:075 -->
+[2026-12-05 16:40] 配置漏键实况(逐版本grep核实, 勘误本条此前"缺5键"的错误说法)。1.21.11缺3键: caves.bundled_cave_mod, caves.mountain_caverns, caves.mountain_caverns.chance。1.20.1缺1键: caves.bundled_cave_mod (ScaledCarvers L80-81/174有逻辑)。1.21.1不缺(bundled_cave_mod=true, mountain_caverns=true, chance=30)。surface_shell两键只在1.20.1有意义: SurfaceShell.java及surfaceShellEnabled()的调用(NoiseBasedChunkGeneratorMixin/ProtoChunkMixin)只存在于1.20.1, 1.21.1/1.21.11代码0引用=该特性未移植到1.21.x, 根common TerrainDiffusionConfig的surfaceShellEnabled/Thickness在1.21.x无调用者, 不应给1.21.x补这两个键。chance值: 代码默认15 (DEFAULT_MOUNTAIN_CAVERN_CHANCE_PERCENT), 1.20.1配置=15, 1.21.1配置=30, 上游自身不一致。max 2026-12-05决定: 补漏键; 1.21.x不做编译验证; 提交由我自行决定。
+tag: td情报，terrain-diffusion-mc，架构决策，配置双语，默认缩放
+<!-- END:075 -->
+<!-- ID:076 -->
+terrain-diffusion-mc 配置文件已三版本统一 (2026-12-05, 提交 f77dbb8): terrain-diffusion-mc.properties 全仓只有一份, 在 common/src/main/resources/ (根 common, 不在 versions/ 下)。改配置只改这一份, 三个 MC 版本 (1.20.1 / 1.21.1 / 1.21.11) 构建时各自复制进产物。
+接线原理: versions/X/common/build.gradle 里 main resources 接的是 terrainDiffusionAddCommonOverlay = 根 common/src/main/resources 共享 + 版本目录 versions/X/common/src/main/resources 下同名文件覆盖 (client resources 仍是版本专属, terrainDiffusionAddVersionOnlyCommonResources, 不接根 common)。单版本需要差异配置时, 在该版本目录放一份同名文件即可, 不用改构建脚本。统一前 main resources 也是 VersionOnly, 这是 f77dbb8 改的。
+统一后的已知差异: caves.mountain_caverns.chance 三版本都是 15; caves.surface_shell / caves.surface_shell.thickness 暂时只在 1.20.1 构建里有实现; caves.bundled_cave_mod 控制 Better Caves 雕刻器是否参与生成, Better Caves 只在 1.20.1 构建里打包 (versions/1.20.1/build.gradle 的 include / jarJar), 1.21.x 构建脚本没有该依赖 (未解包产物 jar 验证)。
+tag: terrain-diffusion-mc, 架构决策，配置统一，构建拓扑
+<!-- END:076 -->
