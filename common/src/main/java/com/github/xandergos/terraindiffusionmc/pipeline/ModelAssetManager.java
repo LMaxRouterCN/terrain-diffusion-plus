@@ -3,6 +3,7 @@ package com.github.xandergos.terraindiffusionmc.pipeline;
 import com.google.gson.Gson;
 import com.google.gson.reflect.TypeToken;
 import com.github.xandergos.terraindiffusionmc.config.TerrainDiffusionConfig;
+import com.github.xandergos.terraindiffusionmc.platform.Directories;
 import com.github.xandergos.terraindiffusionmc.platform.PlatformPaths;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -64,7 +65,8 @@ public final class ModelAssetManager {
             }
             try {
                 Path modelDirectory = PlatformPaths.modelDir();
-                Files.createDirectories(modelDirectory);
+                // junction(目录联接)兼容的目录创建, 版本差异说明见 Directories 类注释
+                Directories.createIfAbsent(modelDirectory);
                 ModelAssetManifest manifest = loadManifest();
                 String offlineHelpUrl = buildOfflineHelpUrl(manifest);
                 boolean shouldValidatePreExistingModels = TerrainDiffusionConfig.validateModel();

@@ -1,6 +1,7 @@
 package com.github.xandergos.terraindiffusionmc.pipeline;
 
 import com.github.xandergos.terraindiffusionmc.hydrology.HydrologyParallel;
+import com.github.xandergos.terraindiffusionmc.platform.Directories;
 
 import java.io.BufferedInputStream;
 import java.io.BufferedOutputStream;
@@ -117,7 +118,7 @@ public final class BiomeClassifierBenchmark {
     }
 
     private static void writeCache(Path path, int size, Inputs inputs) throws IOException {
-        Files.createDirectories(path.toAbsolutePath().getParent());
+        Directories.createIfAbsent(path.toAbsolutePath().getParent());
         try (DataOutputStream out = new DataOutputStream(new BufferedOutputStream(Files.newOutputStream(path), 1 << 20))) {
             out.writeInt(size);
             writeFloats(out, inputs.elevation);

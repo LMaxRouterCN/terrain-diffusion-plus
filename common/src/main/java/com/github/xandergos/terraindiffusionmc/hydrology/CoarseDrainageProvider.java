@@ -2,6 +2,7 @@ package com.github.xandergos.terraindiffusionmc.hydrology;
 
 import com.github.xandergos.terraindiffusionmc.config.TerrainDiffusionConfig;
 import com.github.xandergos.terraindiffusionmc.platform.PlatformPaths;
+import com.github.xandergos.terraindiffusionmc.platform.Directories;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -496,7 +497,7 @@ public final class CoarseDrainageProvider {
         DISK_WRITER.execute(() -> {
             Path temporary = target.resolveSibling(target.getFileName() + ".tmp");
             try {
-                Files.createDirectories(target.getParent());
+                Directories.createIfAbsent(target.getParent());
                 try (OutputStream raw = Files.newOutputStream(temporary);
                      DataOutputStream out = new DataOutputStream(new BufferedOutputStream(raw, IO_BUFFER_SIZE))) {
                     out.writeInt(DISK_MAGIC);

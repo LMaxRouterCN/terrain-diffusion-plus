@@ -4,6 +4,7 @@ import ai.onnxruntime.*;
 import ai.onnxruntime.providers.CoreMLFlags;
 import ai.onnxruntime.providers.OrtCUDAProviderOptions;
 import com.github.xandergos.terraindiffusionmc.config.TerrainDiffusionConfig;
+import com.github.xandergos.terraindiffusionmc.platform.Directories;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -118,7 +119,7 @@ public final class OnnxModel implements AutoCloseable {
                 return new OptimizedModelLoadResult(optimizedModelPath, optimizedModelPath, true);
             }
 
-            Files.createDirectories(optimizedModelPath.getParent());
+            Directories.createIfAbsent(optimizedModelPath.getParent());
             Files.deleteIfExists(temporaryOptimizedModelPath);
             try (OrtSession.SessionOptions optimizationOptions = new OrtSession.SessionOptions()) {
                 optimizationOptions.setOptimizationLevel(OrtSession.SessionOptions.OptLevel.EXTENDED_OPT);

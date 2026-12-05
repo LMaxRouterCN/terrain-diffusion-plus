@@ -1,5 +1,6 @@
 package com.github.xandergos.terraindiffusionmc.biome;
 
+import com.github.xandergos.terraindiffusionmc.platform.Directories;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.reflect.TypeToken;
@@ -145,7 +146,7 @@ public final class TerrainBiomeRegistry {
      */
     public synchronized void saveToConfigDir(Path baseConfigDir) throws IOException {
         Path configBiomeDir = baseConfigDir.resolve("terrain-diffusion-mc");
-        Files.createDirectories(configBiomeDir);
+        Directories.createIfAbsent(configBiomeDir);
         Path filePath = configBiomeDir.resolve(CONFIG_FILE_NAME);
         if (Files.exists(filePath)) {
             String timestamp = DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss").format(LocalDateTime.now());

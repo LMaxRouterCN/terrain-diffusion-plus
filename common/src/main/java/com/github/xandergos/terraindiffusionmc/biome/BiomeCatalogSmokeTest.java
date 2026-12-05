@@ -1,5 +1,6 @@
 package com.github.xandergos.terraindiffusionmc.biome;
 
+import com.github.xandergos.terraindiffusionmc.platform.Directories;
 import com.github.xandergos.terraindiffusionmc.platform.PlatformPaths;
 
 import java.io.IOException;
@@ -51,7 +52,7 @@ public class BiomeCatalogSmokeTest {
         }
         String mode = args[0];
         Path scratchDir = Path.of(args[1]).toAbsolutePath().normalize();
-        Files.createDirectories(scratchDir);
+        Directories.createIfAbsent(scratchDir);
 
         switch (mode) {
             case "bundled" -> runBundledAnchorCase(scratchDir);
@@ -126,7 +127,7 @@ public class BiomeCatalogSmokeTest {
     private static void runMinimalNoAnchorCase(Path scratchDir) throws IOException {
         Path configDir = scratchDir.resolve("config");
         Path catalogDir = configDir.resolve("terrain-diffusion-mc");
-        Files.createDirectories(catalogDir);
+        Directories.createIfAbsent(catalogDir);
         // A deliberately tiny hand-written catalog: exactly one settlement, one rule, "lowland"
         // zone only. Written to the scratch config dir BEFORE PlatformPaths.configure() below is
         // ever observed by TerrainBiomeRegistry, so loadFromConfigDir() picks it up instead of

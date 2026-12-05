@@ -1,5 +1,6 @@
 package com.github.xandergos.terraindiffusionmc.config;
 
+import com.github.xandergos.terraindiffusionmc.platform.Directories;
 import com.github.xandergos.terraindiffusionmc.platform.PlatformPaths;
 
 import java.io.IOException;
@@ -571,7 +572,7 @@ public final class TerrainDiffusionConfig {
             Path file = dir.resolve(FILE_NAME);
             Path legacy = PlatformPaths.configDir().resolve(FILE_NAME);
             if (!Files.exists(file)) {
-                Files.createDirectories(dir);
+                Directories.createIfAbsent(dir);
                 if (Files.exists(legacy)) {
                     try {
                         Files.move(legacy, file);
@@ -590,7 +591,7 @@ public final class TerrainDiffusionConfig {
 
     private static void loadOverrides(Path configPath) {
         try {
-            Files.createDirectories(configPath.getParent());
+            Directories.createIfAbsent(configPath.getParent());
             if (Files.exists(configPath)) {
                 try (InputStream in = Files.newInputStream(configPath)) {
                     Properties overrides = new Properties();

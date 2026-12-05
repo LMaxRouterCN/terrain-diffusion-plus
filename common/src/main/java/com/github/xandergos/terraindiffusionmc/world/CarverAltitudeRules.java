@@ -1,5 +1,6 @@
 package com.github.xandergos.terraindiffusionmc.world;
 
+import com.github.xandergos.terraindiffusionmc.platform.Directories;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonArray;
@@ -213,7 +214,7 @@ public final class CarverAltitudeRules {
         new TreeSet<>(DEFAULT_SHELL_EXEMPT).forEach(shellExempt::add);
         root.add("shellExempt", shellExempt);
         try {
-            Files.createDirectories(file.getParent());
+            Directories.createIfAbsent(file.getParent());
             Files.writeString(file, PRETTY.toJson(root), StandardCharsets.UTF_8);
         } catch (Exception e) {
             System.err.println("Failed to write " + FILE_NAME + "; defaults stay in memory: " + e);
