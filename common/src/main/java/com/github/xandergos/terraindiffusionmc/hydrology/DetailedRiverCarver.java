@@ -1,5 +1,6 @@
 package com.github.xandergos.terraindiffusionmc.hydrology;
 
+import com.github.xandergos.terraindiffusionmc.pipeline.WorldPipelineModelConfig;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -23,6 +24,7 @@ public final class DetailedRiverCarver {
     public static CarvedTerrain carve(float[] detailedElevation, FluvialRiverNetwork.RiverTopology topology,
                                       int height, int width, float metresPerBlock) {
         int n = Math.multiplyExact(height, width);
+        float scale = WorldPipelineModelConfig.nativeResolution() / metresPerBlock; // [长期记忆: 079] 刻蚀深度按格量换算乘子(s1=1.0f 位级不变)
         if (detailedElevation.length != n || topology.channelProfile().length != n) {
             throw new IllegalArgumentException("Detailed terrain and hydrology topology shapes differ");
         }
@@ -41,7 +43,7 @@ public final class DetailedRiverCarver {
             if (lakeDepth >= LAKE_MIN_DEPTH_M) {
                 // The network already shaped the bed: natural fill depth plus a bowl that ramps
                 // in from the shore, so shorelines wade in instead of dropping two blocks.
-                depthBlocks = Math.min(20.0f, lakeDepth / Math.max(1.0f, metresPerBlock));
+                depthBlocks = Math.min(20.0f * scale, lakeDepth / Math.max(1.0f, metresPerBlock)); // [长期记忆: 079] 湖深帽按 s1 基准格
             } else if (profile > 0.0f) {
                 float load = clamp01(topology.channelLoad()[idx]);
                 float slope = channelSurfaceSlope(topology.waterSurface(), topology.channelProfile(),
@@ -55,12 +57,12 @@ public final class DetailedRiverCarver {
                 if (boost > 1.0f) centreDepth = 1.0f + (centreDepth - 1.0f) * boost;
                 float roundedProfile = smoothUnit(smoothUnit(profile));
                 float edgeDepth = 0.28f + 0.12f * (1.0f - steepness);
-                depthBlocks = edgeDepth + (centreDepth - edgeDepth) * roundedProfile;
+                depthBlocks = (edgeDepth + (centreDepth - edgeDepth) * roundedProfile) * scale; // [长期记忆: 079] 河深公式按 s1 基准格, 出口乘档位
 
                 // A curved footprint may touch a high side-slope. Limit local excavation there
                 // instead of cutting a trench merely to force the full nominal width through.
                 float maximumCutBlocks = (1.0f + 1.5f * (float) Math.sqrt(load)
-                        + 3.5f * roundedProfile) * (1.0f - 0.35f * steepness);
+                        + 3.5f * roundedProfile) * (1.0f - 0.35f * steepness) * scale; // [长期记忆: 079] 刻深上限同乘
                 float target = surface - depthBlocks * metresPerBlock;
                 bedTarget[idx] = Math.max(target,
                         detailedElevation[idx] - maximumCutBlocks * metresPerBlock);

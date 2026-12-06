@@ -3,6 +3,7 @@ package com.github.xandergos.terraindiffusionmc.hydrology;
 import com.github.xandergos.terraindiffusionmc.biome.TerrainBiomeRegistry;
 import com.github.xandergos.terraindiffusionmc.biome.TerrainBiomeSettlement;
 import com.github.xandergos.terraindiffusionmc.pipeline.BiomeClassifier;
+import com.github.xandergos.terraindiffusionmc.pipeline.WorldPipelineModelConfig;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -436,6 +437,7 @@ public final class FluvialRiverNetwork {
                 downstream, order, orderSize);
         float metres = Math.max(1.0f, pixelSizeM);
         float cellAreaM2 = metres * metres;
+        float scale = WorldPipelineModelConfig.nativeResolution() / metres; // [长期记忆: 079] 湖盆按格帽换算乘子
         int bodyCount = bodies.maxDepth.length;
         boolean[] keep = new boolean[bodyCount];
         float[] bowlBlocks = new float[bodyCount];
@@ -448,9 +450,9 @@ public final class FluvialRiverNetwork {
             if (flowGate <= LAKE_PUDDLE_FLOW_GATE && maxDepth < LAKE_PUDDLE_DEPTH_M
                     && bodies.cellCount[body] * cellAreaM2 < LAKE_PUDDLE_AREA_M2) continue;
             keep[body] = true;
-            bowlBlocks[body] = Math.max(LAKE_BOWL_MIN_BLOCKS, Math.min(LAKE_BOWL_MAX_BLOCKS,
+            bowlBlocks[body] = Math.max(LAKE_BOWL_MIN_BLOCKS * scale, Math.min(LAKE_BOWL_MAX_BLOCKS * scale,
                     LAKE_BOWL_DEPTH_FRACTION * maxDepth / metres));
-            bowlRadiusPx[body] = Math.max(LAKE_BOWL_MIN_RADIUS_PX, Math.min(LAKE_BOWL_MAX_RADIUS_PX,
+            bowlRadiusPx[body] = Math.max(LAKE_BOWL_MIN_RADIUS_PX * scale, Math.min(LAKE_BOWL_MAX_RADIUS_PX * scale,
                     LAKE_BOWL_RADIUS_FRACTION * (float) Math.sqrt(bodies.cellCount[body])));
         }
         int[] shoreDistance = shoreDistance(bodies.bodyOf, keep, elevation, filledSurface, height, width);
@@ -587,9 +589,10 @@ public final class FluvialRiverNetwork {
         // upstream/downstream links are cell indexes.
         int[] channelCells = collectVisibleCells(visible, n);
         float[] radius = new float[n];
+        float scale = WorldPipelineModelConfig.nativeResolution() / pixelSizeM; // [长期记忆: 079] 档位乘子: s1=1.0f 位级不变
         HydrologyParallel.forEachTask(channelCells.length, position -> {
             int idx = channelCells[position];
-            radius[idx] = radiusPixels(accumulation[idx], elevation[idx]);
+            radius[idx] = radiusPixels(accumulation[idx], elevation[idx], scale); // [长期记忆: 079] 传入档位乘子
         });
         long t1 = System.nanoTime();
         ReachShape shape = shapeReaches(seed, i0, j0, valleyReference, downstream, accumulation, visible,
@@ -652,6 +655,7 @@ public final class FluvialRiverNetwork {
         int count = channelCells.length;
         float metres = Math.max(1.0f, pixelSizeM);
         int tangentSteps = Math.max(2, Math.min(24, Math.round(TANGENT_REACH_M / metres)));
+        float scale = WorldPipelineModelConfig.nativeResolution() / metres; // [长期记忆: 079] 谷宽下限换算乘子
         int scanPx = Math.max(2, Math.min(48, Math.round(VALLEY_FLOOR_SCAN_M / metres)));
         float[] bandPx = new float[MEANDER_BAND_M.length];
         float[] bandLog = new float[MEANDER_BAND_M.length];
@@ -750,7 +754,7 @@ public final class FluvialRiverNetwork {
             int idx = channelCells[position];
             loadOut[idx] = normalizedLoad(accumulation[idx]);
             float wanted = radius[idx];
-            float allowed = Math.max(MIN_CHANNEL_RADIUS_PX, 0.5f * CONFINEMENT_FRACTION * floorPx[position]);
+            float allowed = Math.max(MIN_CHANNEL_RADIUS_PX * scale, 0.5f * CONFINEMENT_FRACTION * floorPx[position]); // [长期记忆: 079] 下限同乘档位; floorPx 本随格数自缩
             float used = Math.min(wanted, allowed);
             confined[idx] = used;
             boost[idx] = Math.min(MAX_CONFINEMENT_DEPTH_BOOST, (float) Math.sqrt(wanted / Math.max(used, 1e-3f)));
@@ -887,7 +891,7 @@ public final class FluvialRiverNetwork {
             Arrays.sort(samples, 0, count);
             float hold = samples[Math.min(count - 1, (int) Math.floor(BANK_HOLD_QUANTILE * (count - 1)))];
             float centreDepthBlocks = 1.20f + 4.65f * (float) Math.pow(clamp01(shape.loadOf(idx)), 0.58f);
-            float freeboard = Math.max(FREEBOARD_MIN_BLOCKS, FREEBOARD_DEPTH_FRACTION * centreDepthBlocks) * metres;
+            float freeboard = Math.max(FREEBOARD_MIN_BLOCKS, FREEBOARD_DEPTH_FRACTION * centreDepthBlocks) * WorldPipelineModelConfig.nativeResolution(); // [长期记忆: 079] 竖直量按 s1 基准格 x 原生分辨率, 物理米数恒定
             float held = hold - freeboard;
             float floor = Math.min(surface[idx], reference[idx]) - 1.5f * metres;
             float value = Math.min(surface[idx], Math.max(floor, held));
@@ -1173,7 +1177,7 @@ public final class FluvialRiverNetwork {
         }
     }
 
-    private static float radiusPixels(float flow, float elevationM) {
+    private static float radiusPixels(float flow, float elevationM, float scale) {
         float normalizedLoad = normalizedLoad(flow);
         float highAltitude = smoothRange(650.0f, 2600.0f, elevationM);
         float headwater = 1.0f - normalizedLoad;
@@ -1184,7 +1188,7 @@ public final class FluvialRiverNetwork {
         float minimumRadius = MIN_CHANNEL_RADIUS_PX + 0.38f * (float) Math.sqrt(normalizedLoad);
         float projectedRadius = Math.max(minimumRadius, hydraulicRadius)
                 * (1.75f + 0.50f * (float) Math.sqrt(normalizedLoad));
-        return Math.min(MAX_CHANNEL_RADIUS_PX, projectedRadius);
+        return Math.min(MAX_CHANNEL_RADIUS_PX, projectedRadius) * scale; // [长期记忆: 079] 半径常数按 s1 基准格, 出口乘档位
     }
 
     private static float channelSlope(float[] surface, int idx, int down, int width, float pixelSizeM) {

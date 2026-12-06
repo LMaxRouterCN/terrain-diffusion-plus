@@ -345,3 +345,9 @@ fork（derekvawdrey）已交付：河流/湖泊、雪深分层、y 路由地下�
 全景: 原生 30m 网格(高度/气候/群系, 格数 x scale 天然正确) + 粗排水 240m(正确) + 方块网格(河层, 唯一病灶)。D11 在格数意义上除河层外全部已成立。
 修法(待令): 两个 common 文件约 10 常量按格→按米, metresPerBlock 使用点换算, s1 输出不变, ALGORITHM_VERSION 16→17, s>1 存量世界河不对缝需发布说明。评级 一般/能干。
 Q1 终态: 格数读法(D11=修河+文档+门槛) vs 群系物理也 x scale(动模型层)。见 SCALE-CHECKLIST.md v3。
+
+### D11-实施 (2026-12-07)
+max 指令"干,提交随便"。17 处编辑分两批落地(首批 PowerShell @() 单元组拍平坑 16 处先行, HydrologyProvider 第二批补刀; 断言护栏保证无半成品)。FluvialRiverNetwork 11 处: import WorldPipelineModelConfig + build()/shapeReaches()/湖盆方法三处 hoist scale=nativeResolution()/metres + radiusPixels 签名/调用/出口乘 scale + allowed 下限乘 scale + 湖盆深度帽/半径帽乘 scale + freeboard 乘 nativeResolution()。DetailedRiverCarver 5 处: import + hoist + 湖深帽 20 格乘 scale + 河深公式出口乘 scale + 最大刻深乘 scale。HydrologyProvider: ALGORITHM_VERSION 16->17 (旧水文缓存自动失效重生成)。
+设计: 病灶统一读法 = 按 s1 基准格的常量, 出口乘 scale (=30/metres, s1 档恰为 1.0f, IEEE 乘 1.0 位级恒等, s1 世界输出逐字节不变有数学背书); freeboard 用乘 nativeResolution() 等价式 (竖直 s1 基准格 x 30m 物理恒定); 物理米制臂 (谷宽/蜿蜒/米制 cap) 零改动。判定不修: RIVER_BIOME_DILATION (quart 采样网格适配) / 栅格保真量 / 网格容差, 理由见 SCALE-CHECKLIST.md。
+构建史: 三次尝试 -- 根目录跑 compileJava 报 Task not found (记忆045 已文档化, 必须以 versions\1.20.1 为 cwd); 第二次 gradlew 相对路径差一层未执行 + LASTEXITCODE 残留假绿灯 (无 commit 无损害, 游离文件已清); 本次绝对路径 + 退出码与 BUILD SUCCESSFUL 双验证。
+遗留: s>1 存量世界新旧河区不对缝需发布说明; 游戏内 /td-explore 验证 s6 大河应恢复 ~960m 全宽; 门槛红字未做; push 待 max 口令。
