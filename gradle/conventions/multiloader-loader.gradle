@@ -9,7 +9,9 @@ sourceSets {
         }
         resources {
             setSrcDirs([])
-            terrainDiffusionAddVersionOnlyCommonResources(delegate, 'main')
+            // [f77dbb8 补漏] main resources 挂根 common 共享目录, 版本目录同名文件仍可覆盖 (与 common 模块 L43 一致);
+            // client resources (下方) 保持版本特有语义不动
+            terrainDiffusionAddCommonOverlay(delegate, 'main', 'resources')
             terrainDiffusionAddLoaderOverlay(delegate, project.name, 'main', 'resources')
         }
     }
