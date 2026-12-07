@@ -37,7 +37,7 @@ public final class HydrologyProvider {
     private static final Logger LOG = LoggerFactory.getLogger(HydrologyProvider.class);
 
     /** Increment when generated hydrology or compact encoding becomes semantically incompatible. */
-    private static final int ALGORITHM_VERSION = 19; // [river-redo] live width-depth ratio (discharge/slope) + single-source channel depth; old hydrology caches auto-regenerate (supersedes the v18 bump)
+    private static final int ALGORITHM_VERSION = 20; // [wdr-v20 2026-12-08] WDR clamp [8,120] removed - the live ratio runs open; old caches auto-regenerate (v19: live WDR (discharge/slope) + single-source depth; supersedes v18)
     private static final int DISK_FORMAT_VERSION = 3;
     private static final int DISK_MAGIC = 0x54444859; // TDHY
     /** Keeps the initial explorer viewport centered on a canonical grid boundary-compatible origin. */

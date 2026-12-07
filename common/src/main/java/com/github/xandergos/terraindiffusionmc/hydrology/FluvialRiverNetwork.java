@@ -54,8 +54,9 @@ public final class FluvialRiverNetwork {
     private static final float WDR_FLOW_EXP = 0.1f;
     private static final float WDR_SLOPE_REF = 0.05f;
     private static final float WDR_SLOPE_EXP = 0.5f;
-    private static final float WDR_MIN = 8.0f;
-    private static final float WDR_MAX = 120.0f;
+    // [wdr-v20 2026-12-08] the [8,120] width-to-depth clamp bounds are gone per max - no manual clamp, the live ratio runs
+    // open. In the v19 reflection table only the floor 8 ever bound (gentle slopes); ceiling 120
+    // never fired. Effect: gentle lowland rivers dig deeper; steep steps unchanged.
 
     // --- Reach shaping (valley confinement, meanders, bank-held water) -------------------------
     // The reference surface for all of these is the smooth (pre-detail-noise) elevation when the
@@ -1250,13 +1251,13 @@ public final class FluvialRiverNetwork {
     /**
      * [river-redo] Width-to-depth ratio of a reach, a live function instead of the old constant:
      * steep mountain steps stay shallow, gentle lowland trunks run deep, and larger discharges
-     * get proportionally wider-and-shallower (downstream hydraulic geometry). Clamped to a
-     * real-world range.
+     * get proportionally wider-and-shallower (downstream hydraulic geometry). Unclamped since v20
+     * (max 2026-12-08: no manual limits - former [8,120] window removed).
      */
     private static float widthDepthRatio(float flowKm2, float slope) {
         float dischargeTerm = (float) Math.pow(Math.max(1.0e-4f, flowKm2) / WDR_FLOW_REF_KM2, WDR_FLOW_EXP);
         float slopeTerm = (float) Math.pow(Math.max(1.0e-5f, slope) / WDR_SLOPE_REF, WDR_SLOPE_EXP);
-        return Math.max(WDR_MIN, Math.min(WDR_MAX, WDR_BASE * dischargeTerm * slopeTerm));
+        return WDR_BASE * dischargeTerm * slopeTerm; // [wdr-v20 2026-12-08] unclamped per max - no manual limits
     }
 
     /**
