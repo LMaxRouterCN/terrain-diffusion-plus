@@ -138,7 +138,8 @@ td修复案技术档案(2026-11-07,配套报告D:\Documents\my\日常\td修复�
 tag: td情报, terrain-diffusion-mc, bug根因，Minecraft, mixin
 <!-- END:031 -->
 <!-- ID:032 -->
-(2026-11-07实勘)max家网络:maven.neoforged.net被SNI阻断(GFW级):本地DNS污染(每次解析返回随机假IP,如69.171.229.73/204.79.197.217),DoH真身在cdn77(89.222.116.12/103.228.130.61),但真IP+正确SNI仍TLS握手RST→改hosts无效。无本地代理(常见端口全关,无TUN网卡);LAN代理10.24.136.70:2080仅注册表残留,TCP死。可达:maven.minecraftforge.net直连OK(~1.2s),BMCLAPI的/maven/映forge OK但不映neoforged(404实证),腾讯mirrors(gradle发行版OK),doh.pub与223.5.5.5的DoH可用,1.1.1.1 DoH超时。结论:neoforged系构建在max机器上必须:等他开代理/找Central等其他镜像/预填本地缓存。exec通道持管理员权限。
+(2026-11-07实勘)max家网络:maven.neoforged.net被SNI阻断(GFW级):本地DNS污染(每次解析返回随机假IP),DoH真身在cdn77(89.222.116.12/103.228.130.61),但真IP+正确SNI仍TLS握手RST→改hosts无效。无本地代理;LAN代理10.24.136.70:2080仅注册表残留,TCP死。可达:maven.minecraftforge.net直连OK,BMCLAPI的/maven/映forge不映neoforged(404),腾讯mirrors(gradle发行版OK),doh.pub与223.5.5.5的DoH可用。结论:neoforged系构建必须:等代理/找镜像/预填本地缓存。exec通道持管理员权限。
+[2026-12-07 01:26 复测]阻断持续有效:真IP 89.222.116.12 curl --resolve 仍吃 RST(35),103.228.130.61超时(28),Central与maven.minecraftforge.net可达但无neoforged工件(404)。新发现:阿里DoH(dns.alidns.com)应答给Meta段假IP 199.96.63.75——阿里DoH应答不再可信,doh.pub仍给真IP。恢复构建三板斧不变:开代理/镜像(大概率无)/预填缓存+init脚本注入。
 tag: Minecraft, 网络环境, DNS污染, maven.neoforged, neoforged, 构建坑
 <!-- END:032 -->
 <!-- ID:033 -->
@@ -183,7 +184,7 @@ tag: td情报, terrain-diffusion-mc, Minecraft, bug根因, 坑
 <!-- END:042 -->
 <!-- ID:043 -->
 [2026-11-08] terrain-diffusion-mc 四案判词浓缩(全案详见fork仓库GOAL-PLAN.md及C3/C4 commit):
-①World Scale=30/scale米/格线性(native_resolution=30,模型包world_pipeline_config.json自述实锤),MAX_SCALE=6→5m/格是分辨率地板,1m/格需换1m分辨率的模型,全球公开DEM天花板SRTM=30m,原料不存在。
+①World Scale=30/scale米/格线性(native_resolution=30,模型包world_pipeline_config.json自述实锤)。勘误2026-12-06(原判词两处误,经D10全案调查推翻): (a)"MAX_SCALE=6→5m/格是分辨率地板"不成立——6是人为上限非结构墙: clampScale全仓15处调用全是纯算术,无一处逻辑在7/8档会坏; dimension_type高度s1..s5=464/800/1136/1472/1808严格按ceil16(127+333.33×档位)线性(每档+336),而s6按公式应2128实际2032压平96格=上游刻意收手,三版本一致; (b)"1m/格需换1m分辨率的模型,全球公开DEM天花板SRTM=30m原料不存在"混淆了生成式模型与真实DEM导入: scale是上采样系数,scale=30即1m/格尺寸,生成式模型无需真实DEM原料,SRTM推理链不适用于尺寸放大; 但水平精度恒30m/px双线性插值,故只有"细节1:1"才需换更高分辨率模型,"尺寸1:1"只需改档位+世界高度。详见GOAL-PLAN D10案卷及同日判词条目。
 ②江河(勘误2026-11-09,原判词两处误): 河宽三层漏斗:幂律wanted(radiusPixels L1183)→绝对墙min(MAX_CHANNEL_RADIUS_PX=16半径,全宽封顶32格,原判词"封顶16px=16格"语义笔误)→confinement min(wanted,0.36×谷底px); accumulation=localRunoff×cellAreaKm2(L2226,传入pixelSizeM)面积补偿→流量为物理量与scale无关(原判词此半句正确);但confinement按格计→scale1(30m/格)全宽~24格=720m(confinement墙≈12px半径先拦),scale6(5m/格)16墙生效全宽32格=160m→格数24→32不恒定,物理米宽反缩4.5倍,scale红利为负非零;泰晤士级万km²盆flow≈1e4 wanted≈60-64px被墙砍转深度;大江存在(vanilla大河3倍宽)但需万km²盆地+宽谷平原,山地confinement(谷底=两侧升高<18m)压窄成溪;湖浅<15m+小<0.135km²+无补给=puddle删除;cherry_grove三重门(气候窗+cherryNoise>0.15+rarity10 RARE)极稀有,locate找不到=半径内无样本,均非bug;实测建议:看大江用scale1+宽谷(720m级),scale6下大江封顶160m。
 ③onnx-cache泄漏:缓存文件名=name-ORT版本标签-模型hash(OnnxModel L270),unknown=getImplementationVersion()返null回退,unspecified=manifest字面量;旧ORT版本条目永不清,每换捆绑ORT版本+~1.08GB;换mod jar不触发(key不含mod版本)。测试实例(E:\MC\.minecraft\versions\TEST 1.20.1-Forge_47.4.10):现役=unknown系(06-13),unspecified系1.08GB化石零风险可删;地形盘缓存terrain-diffusion-cache 7.69GB全可再生。
 ④实测路:游戏内/td-explore开web地图(端口19801)俯瞰河网,是江河案唯一游戏侧验证手段。
@@ -344,3 +345,71 @@ terrain-diffusion-mc 配置文件已三版本统一 (2026-12-05, 提交 f77dbb8)
 统一后的已知差异: caves.mountain_caverns.chance 三版本都是 15; caves.surface_shell / caves.surface_shell.thickness 暂时只在 1.20.1 构建里有实现; caves.bundled_cave_mod 控制 Better Caves 雕刻器是否参与生成, Better Caves 只在 1.20.1 构建里打包 (versions/1.20.1/build.gradle 的 include / jarJar), 1.21.x 构建脚本没有该依赖 (未解包产物 jar 验证)。
 tag: terrain-diffusion-mc, 架构决策，配置统一，构建拓扑
 <!-- END:076 -->
+<!-- ID:077 -->
+[2026-12-06 晚勘误版] 缩放上限调查判词(GOAL-PLAN.md D10案卷+勘误段): MAX_SCALE=6人为上限, 代码逻辑无墙(clampScale 15处调用纯算术)。dimension_type组合约束(当晚修正): height≤4064且min_y+height≤2032→世界顶恒Y2031(12位Y存储), 移min_y只移窗口位置顶永2031, 非法数据包加载即拒无"能看不能挖"区。核心机制: X/Y共享同一scale, 水上Y预算恒1968格, 山高物理上限=1968×(30/scale)米: s1 59040/s2 29520/s3 19680/s4 14760/s5 11808/s6 9840/s7 8434/s8 7380/1:1 1968米(珠峰放不下)→水平宏大与竖直真实以30/scale汇率互换, "1:1比例"与竖向宏大Y轴互斥。万米山从s6起必然截(差160/1566/2620米), 万米山基准从6档起失效。s6公式值2128本身非法→压到2032是合规修正非刻意收手; 6档截96格=64(未拉满可修)+32(全局Y顶原版无解); 合规上限2096未用满64格原因不明。s7/s8无需深底版: 合法充分写法=min_y-64+height 2096(顶2031), 6/7/8档可共用拉满档; noise_settings可选同步拉满2096吃满8434米山。放开7/8=简单/舒服干(常量+文案为主), issue#1实际诉求(3-4km山)预算内成立, 买到纯水平宏大。1:1=难/硬干且竖向互斥强化, 唯Cubic Chunks路。附带问题不变: 专用服默认档800截顶(拉满版顺带修)/河宽confinement按格计043②/群系跨度恒7.68km。同时是043①勘误依据。
+tag: td情报, terrain-diffusion-mc, 可行性报告
+<!-- END:077 -->
+<!-- ID:078 -->
+[2026-12-06] max 拍板缩放分档制(决策英文版已发 issue #1, 无前缀): ①默认档 1-5 纯原版安全区(动因: 6 档极限山撞全局顶 Y2031, 32 格原版内无解) ②6+ 档保留但配置+GUI 红字标"需 Dynamic Height 或同类破高度上限模组", 形式待定(联动/前置/内置) ③性能降级为次要 ④新需求: 河宽/群系跨度等一切地形量随 scale 等比缩放(原附带问题转正主线; 现状群系跨度恒 7.68km、河宽 confinement 按格计反向缩水均需改造; 需先圈定"一切"的完整清单待 max 过目) ⑤max 搁置远档距离担忧(几十万格 vs 世界边界/双精度)。评估注: 几十万格远未触及原版边界(约 3000 万格)和 double 抖动显著区(千万格级), 两个鬼在远处; 近期真问题是跨群系漫游体验, 与 max 的 terrain-diffusion-horizons(远景渲染)是同一枚硬币。
+tag: td情报, terrain-diffusion-mc, 架构决策
+<!-- END:078 -->
+<!-- ID:079 -->
+[2026-12-07] 河宽案终审判决(043②全对,我两轮误判已纠): 机制=河网+刻蚀层(FluvialRiverNetwork+DetailedRiverCarver)跑在方块分辨率网格上, pixelSizeM=30/scale(LocalTerrainProvider L1024)即 metresPerBlock(carve L24), 尺寸上限按格数写死(L1187 封16格半径=32格全宽)→物理米宽随档反缩(s1 960m→s6 160m), scale 经 pixelSizeM 参数走私入河层(签名无 scale 是障眼法)。三网格全景: 原生30m(高度/气候/群系,格数xscale天然正确)+粗排水240m(正确)+方块网格(河层唯一病灶)。D11 格数意义=仅修河。修法规格见 SCALE-CHECKLIST.md v3: ~10常量按格→按米, L44/L451 现成换算范式, s1 输出逐字节不变, ALGORITHM_VERSION 16→17 缓存重生成, s>1 存量世界河不对缝。评级 一般/能干。Q1 待拍板: 格数读法(推荐) vs 群系物理也xscale(动模型层+错配)。
+tag: td情报, terrain-diffusion-mc, bug根因, 架构决策
+<!-- END:079 -->
+<!-- ID:080 -->
+PowerShell @() 数组子表达式会拍平一层: @(@('a','b')) 返回两个字符串(唯一元素被解包), 而 @(@('a','b'), @('c','d')) 反而保留元组结构(外层只解一层)。构造"单元组数组"必须用一元逗号: ,@('a','b')。踩坑实例 2026-12-07 修河脚本: $editsHp=@(@('old','new')) 被拍平, foreach 拿到 string, $e[0] 成 Char, .Replace 炸非终止错误, $old 赋 null, regex 空模式全文逐位匹配(count=文件长度+1), 断言 FAIL 但正确拦下未写文件。教训: 在多元组列表上验证过的写法, 不能想当然套用到单元组; 单元组永远加一元逗号前缀。
+tag: 坑, PowerShell, exec指令
+<!-- END:080 -->
+<!-- ID:081 -->
+PowerShell exec 陷阱对 (2026-12-07 修河案实证): ① $LASTEXITCODE 在"命令未找到"(CommandNotFoundException)时不重置, 保留上一个原生命令的退出码(如 git diff 的 0) → 假绿灯。判据必须退出码+输出内容双验证(如 gradle 必须见到 BUILD SUCCESSFUL 字样)。② Set-Location 相对路径回退差一层: 从 versions\1.20.1 执行 Set-Location '..' 落在 versions 而非仓库根(回根需 '..\..'), 随后所有相对路径引用(Add-Content/git add)全错位。回根必须用脚本开头捕获的绝对路径。③ fork 根 gradlew.bat 从 versions\1.20.1 调用的正确写法 = '..\..\gradlew.bat' 或绝对路径(记忆045 配方的隐含细节, 配方没写明这一层)。连锁事故现场: 假绿灯触发 GOAL-PLAN 段写错位置(versions\GOAL-PLAN.md 游离文件)+git add 路径不匹配全盘 fatal+commit 空操作(歪打正着无错误提交)。
+tag: 坑, PowerShell, exec指令
+<!-- END:081 -->
+<!-- ID:082 -->
+[2026-12-07 修正] 旧记录"上游撞案在制"判断作废, 详见记忆 084(上游水文实际停滞: 原作者失踪/无分支无PR)。保留两条仍有效事实: ①gh 读 issue 中文乱码根因 = PowerShell 把 gh 的 UTF-8 输出按 GBK 解码, 修法 = Start-Job 内先设 [Console]::OutputEncoding=UTF8 再调 gh; ②issue #240 实开于 2026-08-02(LIIEing), gh issue list 列表里 2026-12-06 时间戳是 updatedAt 非 createdAt, 勿再误读。
+tag: td情报, gh-cli, 技巧
+<!-- END:082 -->
+<!-- ID:083 -->
+[2026-12-07] max 授权: 可偶尔翻 TD 主仓库(xandergos/terrain-diffusion-mc) issue/PR/fork. 用户指定河流相关 issue = #239 与 #240(发链接时俩链接同号, 用户口头补正为 239/240). 网络注意 DNS 污染: gh CLI 调用要套 45s 超时保护防挂死, 失败走 gh-proxy.org 代理路线. open_url 不是 PokerAgent 指令, 勿再走该通道发 URL.
+tag: 用户偏好, td情报
+<!-- END:083 -->
+<!-- ID:084 -->
+[2026-12-07 修正版, 推翻旧判断"上游活跃动工"] 上游水文现状: 现行水文代码原作者(社区称 Witty)已失踪(删YT+停GitHub); 维护方称已在重新考虑河流网络实现但当前重心是水文前性能优化; Eminai-LeoVinci 称等其另一 mod(Eureka Armada for VS2)发布后接手, 时限未知; 无河流分支无在制PR; 历史河流PR全closed(#110/#115/#131/#155/#207)=坟场。issue #240(LIIEing)=Python/whitebox后处理思路(DEM填洼->SCA->HAND阈值), 非Java不可直接搬, 锚点思路可借鉴; #239=湖泊(同作者); #217=模型联合重训(另一路)。结论: 河流形态重做独立干, 上游真落地再评估同步。社区还想: 辫状河/三角洲/离线seed预览(explorer包)。
+tag: td情报, 河流形态, fork同步
+<!-- END:084 -->
+<!-- ID:085 -->
+[2026-12-07] 河流形态重做案案卷 = D:\Documents\mcmod\LMaxs Terrain Diffusion fork\RIVER-REDO.md(症状/病灶地图/上游情报/Phase1 设计/施工顺序/晨间拍板项全在内, 无人值守期间持续更新)。fork 根目录 GOAL-PLAN.md = 11-07 立的 fork 总案卷(远古城市修复案), 归 max 维护, 子任务案卷走独立 md(SCALE-CHECKLIST.md 前例, RIVER-REDO.md 本例), 勿覆盖总案卷。
+tag: 备忘录路径, td情报, 河流形态
+<!-- END:085 -->
+<!-- ID:086 -->
+[2026-12-07] FRN accumulation 定案: L2231 cellAreaKm2=(pixelSizeM^2)/1e6, accumulation=径流系数*单元格面积 km² 沿 D8 链累加 = 径流加权汇水面积(km²), 是物理量、档位无关 → 任何"宽度/尺寸随汇流"公式直接吃 accumulation 即物理恒定, 无需档位乘子(径流系数 0.18-0.56: accumulation 比真实汇水面积小 2-5 倍, 锚定校准勿混淆). max 2026-12-06 在 xandergos/terrain-diffusion-mc#240 公开评论: 正在重写河流生成, derekvawdrey 实现粗糙只能看级别, 按缩放缩放后看不下去——与我方河流形态重做案同一立场.
+tag: td情报, 河流形态, bug根因
+<!-- END:086 -->
+<!-- ID:087 -->
+[2026-12-07] PokerAgent 执行纪律坑(实测踩中): 同一轮消息里发的多条 exec 是顺序独立执行的, 第一条内部的断言护栏失败不会阻止第二条——上轮第一条(代码编辑+护栏)失败零写盘, 第二条(案卷文档追加)不知情, 把"已实施"的失假记录写进了案卷。教训: 有状态依赖的文档落盘必须放在同一条 exec 脚本内、且必须在编辑护栏判定通过之后执行; 禁止把"记录实施结果"和"实施"拆成两条指令。另: 源码行缩进别从 Select-String 的 Trim 输出猜(会丢缩进信息), 多行锚定文本用带行号的原样读取或 regex \s* 容差匹配。
+tag: 技巧, exec指令, 坑
+<!-- END:087 -->
+<!-- ID:088 -->
+[2026-12-07 01:35] 构建坑补录: buildForgeWindows 依赖 neoform-runtime:1.0.13, 但版本串在所有项目 build 文件中搜不到(实证), 由 ModDevGradle/插件动态决定; 本机 Gradle 缓存只有 2.0.31(2026-12-03 09:20 下载, 当时构建全程可跑)。重要模式: 平时构建因任务 up-to-date 不碰网络照常成功, 一旦改了 common 源码强制任务重跑, 才首次真解析该依赖并撞墙——"平时能过"不等于"网络健康"。晨间可选路线: 开代理(实证有效路径)/钉版本到缓存已有 2.0.31 离线构建(兼容性未验证)/换时段。四通道全灭实证: 真IP SNI RST + Central 404 + forge maven 404 + gh-proxy.org 404(只代理 GitHub 域, 不转 maven 流量)。
+tag: 构建坑, neoforged, 网络环境
+<!-- END:088 -->
+<!-- ID:089 -->
+[2026-12-07] max 明确要固定测试种子: 原话 "每次都随机种子没法测,我得找个好种子,以后固定种子测试"。流程定为: 扫种评分→前几名游戏内 /td-explore 目测→选定后固化写入项目文档当标准测试种, 以后回归测试都用它。
+tag: 用户偏好, 测试环境
+<!-- END:089 -->
+<!-- ID:090 -->
+[2026-12-07 15:45] 河流形态 v18 晨测定论(修正版): s6/s2 实测全 1 格小溪+山沟长条湖(s6)/水坑(s2)。正确解读: 缩放=放大镜, 米/格=native/s, 河湖同为米锚(湖格预算×米/格约分成米, 修正"错配"说); 全 1 格=物理真值律(W=2.2·A_eff^0.4 米)在方块分辨率的必然(包络: s6 1格⟺W≲10m⟺eff≲44km²), 包络自洽但未实证排除单位 bug。设计定案方向: K 表现层夸张系数旋钮(A'=K 3~4 推荐, 配置化), B 相对锚因放大镜畸变/接缝/跨图失义否决, C Strahler 下限因特判弃; 旧版等效 K≈50-75+16 格帽。待验: native 值/FRN.build metres 实参。
+tag: 河流形态，坑
+<!-- END:090 -->
+<!-- ID:091 -->
+[2026-12-07] terrain-diffusion-mc 核心语义: 世界缩放(1..6)=放大镜/细分倍率, 不是世界尺寸。模型地形(原生素材每像素 native 米)固定不变, 缩放档 s 把每个原生素材像素切成 s 个方块, 米/格=native/s; 同种子任何缩放档=同一块地形不同分辨率(天然对照实验载体)。代码证据: LocalTerrainProvider L41 注释(上采样, 1 block=nativeResolution/scale), ExplorerServer 原点÷s÷256 映射粗格, 湖盆格预算×米/格=米预算约分。推论: 任何"格数跨档不变"的设计(相对锚/格数下限)都会让米宽随倍率畸变, 在本 mod 几何上不成立。
+tag: 架构决策，默认缩放，terrain-diffusion-mc
+<!-- END:091 -->
+<!-- ID:092 -->
+[2026-12-07 16:50] 河流宽度深度定案(修正版): K 宽度夸张系数=配置键, 默认 1.0(max 原话"听你的,但k默认1,追求现实")。宽深比=实时计算值不是配置(max 原话"宽深比不是配置啊,是要算出来的实时值啊,河跟着地形变"): 提议 WDR(Q,S)=20*(Q/Q_REF)^0.1*(S/S_REF)^0.5 钳[8,120], Q 项=Leopold-Maddock 水力几何, S 项指数按现行陡度修正量级校准(文献值未考)。架构: 中心深度在 FRN 算一次存 topology, DRC 纯消费(现两处重复公式靠常量同步)。depthBoost(束窄补偿)独立机制保留。native_resolution=30 实证。
+tag: 架构决策, 河流形态
+<!-- END:092 -->
+<!-- ID:093 -->
+[2026-12-07 17:52 勘误版, 修正同日早版两处错误] 配置文件丢失案(未修复, 等max裁决): 12/05 提交 f77dbb8"配置文件三版本统一"把 terrain-diffusion-mc.properties 移到根 common/src/main/resources/, 只改了三个版本的 common/build.gradle, 漏了 gradle/conventions/multiloader-loader.gradle L12——所有加载器模块的 main resources 仍走 terrainDiffusionAddVersionOnlyCommonResources(sharedDir 是不存在的占位目录 __no_shared_common_resources__, 实际只看版本目录), 根 common 的配置文件进不了加载器的 processResources, 最终 jar 没有它。影响面(已核实接线): 1.20.1 forge + 1.21.1/1.21.11 的 fabric 和 neoforge 全部走 multiloader-loader.gradle, 即三版本全加载器产物均缺配置文件(1.21.x 产物本身未构建验证)。实证: common/build/resources/main/ 有, forge/build/resources/main/ 无; libs 里 11/14 jar 有, 12/06 22:59 / 12/07 10:45 / 12/07 17:39 三个 jar 无。f77dbb8 自述"1.20.1 跑过 processResources SHA256 一致"只验了 common 模块那一环。运行时行为(读码定案): loadDefaults() 资源为 null→走 L565 硬编码兜底(21 项 setProperty, 无 world_scale 无 river 键); loadOverrides() L623-631: 配置文件存在→仅 putAll 文件内容, 缺的键不回写(老用户永远看不到新键, 新键走各读取方法的参数回退值, 如 river.width_exaggeration 回退 1.0f); 文件不存在→writeConfig() 资源为 null 只打 stderr 不落盘, 自播种失效。⚠勘误1(推翻早版"缺配置产物从未部署"): TEST 实例在 12/07 10:45 起一直运行 20261207103852 jar(缺配置版本), 17:50 已换成 20261207173905 jar(v19 宽深比版, 同样缺配置), 旧 jar 归档 D:\temp\td-jar-backup\pre-wdr-1207-175020-lmaxs-terrain-diffusion-fork-230.1.2.0+1.20.1+forge-20261207103852.jar, MD5 校验一致。⚠勘误2(推翻早版"1.21.x 结构上应受影响"的推断语气): 本轮已核实 1.21.1/1.21.11 的 fabric+neoforge 模块 build.gradle 均 apply multiloader-loader.gradle, 与 1.20.1 forge 同一条断路。TEST 实例配置文件实况: config\terrain-diffusion-mc\terrain-diffusion-mc.properties, 12KB, 改于 11/26 03:11, 不含 world_scale.default 也不含 river.width_exaggeration——两个键都只能手动加。修法候选(未选): A) multiloader-loader.gradle L12 改 terrainDiffusionAddCommonOverlay(delegate,'main','resources'), 根修一次到位, 已读 terrainDiffusionAddOverlaySourceDir(multiloader-common.gradle L51-88)确认 overlay 语义保留: Sync 先拷共享目录并 exclude 版本目录已有同名文件, 再拷版本目录, 版本覆盖共享成立; B) properties 放回三版本目录, 复活三份漂移(f77dbb8 自述 1.21.11 曾漂移缺 3 键)。我推荐 A。
+tag: td情报，terrain-diffusion-mc, bug根因，构建坑，配置文件丢失，f77dbb8
+<!-- END:093 -->

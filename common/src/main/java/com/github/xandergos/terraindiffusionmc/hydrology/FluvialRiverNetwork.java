@@ -4,6 +4,7 @@ import com.github.xandergos.terraindiffusionmc.biome.TerrainBiomeRegistry;
 import com.github.xandergos.terraindiffusionmc.biome.TerrainBiomeSettlement;
 import com.github.xandergos.terraindiffusionmc.pipeline.BiomeClassifier;
 import com.github.xandergos.terraindiffusionmc.pipeline.WorldPipelineModelConfig;
+import com.github.xandergos.terraindiffusionmc.config.TerrainDiffusionConfig;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -35,9 +36,26 @@ public final class FluvialRiverNetwork {
     private static final float LAKE_BOWL_RADIUS_FRACTION = 0.25f;
     private static final float LAKE_BOWL_MIN_RADIUS_PX = 4.0f;
     private static final float LAKE_BOWL_MAX_RADIUS_PX = 40.0f;
-    private static final float MIN_CHANNEL_RADIUS_PX = 0.26f;
-    private static final float MAX_CHANNEL_RADIUS_PX = 16.0f;
+    // [river-redo] Channel size is a physical law, not a pixel budget: W(A) = coef * A^exp
+    // metres over the runoff-weighted catchment A (km2), clamped to a real-world range.
+    // Supersedes the 16-pixel cap that pinned every trunk to a constant width.
+    private static final float CHANNEL_WIDTH_COEF_M = 2.2f;
+    private static final float CHANNEL_WIDTH_EXP = 0.4f;
+    private static final float MIN_CHANNEL_RADIUS_M = 0.75f;
+    private static final float MAX_CHANNEL_RADIUS_M = 500.0f;
     private static final float MAX_CENTERLINE_DISPLACEMENT_PX = 0.48f;
+    // [river-redo] Width-to-depth ratio is a live function of the reach, not a constant: wide
+    // shallow trunks on gentle slopes, narrow deep mountain steps. WDR_BASE is the same base the
+    // old constant used (natural rivers ~10-40); the discharge term follows downstream hydraulic
+    // geometry (Leopold-Maddock), the slope exponent is calibrated to the old carver steepness
+    // factor's magnitude rather than taken from literature — treat it as a tunable.
+    private static final float WDR_BASE = 20.0f;
+    private static final float WDR_FLOW_REF_KM2 = 100.0f;
+    private static final float WDR_FLOW_EXP = 0.1f;
+    private static final float WDR_SLOPE_REF = 0.05f;
+    private static final float WDR_SLOPE_EXP = 0.5f;
+    private static final float WDR_MIN = 8.0f;
+    private static final float WDR_MAX = 120.0f;
 
     // --- Reach shaping (valley confinement, meanders, bank-held water) -------------------------
     // The reference surface for all of these is the smooth (pre-detail-noise) elevation when the
@@ -55,9 +73,11 @@ public final class FluvialRiverNetwork {
     private static final float MEANDER_MIN_AMPLITUDE_M = 78.0f;
     private static final float MEANDER_SPACE_FRACTION = 0.42f;
     /** Meander wavelength as a multiple of amplitude; the noise bands are blended to match it. */
-    private static final float MEANDER_ASPECT = 4.4f;
-    private static final float[] MEANDER_BAND_M = {240.0f, 720.0f, 2160.0f};
-    private static final long[] MEANDER_BAND_SALT = {0x51DEL, 0x51DFL, 0x51E0L};
+    // [river-redo] 4.4 -> 5.75: bend-crest radius goes 1.18 W -> 2.0 W (natural stable rivers 2-3 W).
+    private static final float MEANDER_ASPECT = 5.75f;
+    // [river-redo] fourth band 6480 m so large-river wavelengths (aspect x amplitude) stay supported.
+    private static final float[] MEANDER_BAND_M = {240.0f, 720.0f, 2160.0f, 6480.0f};
+    private static final long[] MEANDER_BAND_SALT = {0x51DEL, 0x51DFL, 0x51E0L, 0x51E1L};
     /** A meander offset stops where the ground climbs this much above the channel cell. */
     private static final float MEANDER_CLIMB_M = 3.0f;
     /** Flow direction for the perpendicular is taken this far downstream, in metres. */
@@ -65,7 +85,7 @@ public final class FluvialRiverNetwork {
     /** The water surface sits at this quantile of the cross-section, minus freeboard. */
     private static final float BANK_HOLD_QUANTILE = 0.15f;
     private static final float BANK_HOLD_SPAN_RADII = 1.25f;
-    private static final float FREEBOARD_MIN_BLOCKS = 0.5f;
+    private static final float FREEBOARD_MIN_M = 2.0f; // [river-redo] physical floor; was 0.5 s1-blocks = 15 m, which over-trenched small streams
     private static final float FREEBOARD_DEPTH_FRACTION = 0.35f;
     /** Passes of the 0.5 self / 0.25 down / 0.25 mean-up relaxation of the water surface. */
     private static final int LEVEL_SMOOTHING_PASSES = 6;
@@ -185,9 +205,12 @@ public final class FluvialRiverNetwork {
         long t4 = System.nanoTime();
         float[] valleyInfluence = new float[n];
         float[] depthBoost = new float[n];
+        float[] channelRadius = new float[n]; // [river-redo] per-cell channel half-width, filled at stamp time
+        float[] channelDepth = new float[n]; // [river-redo] per-cell centre depth in metres, filled at stamp time
         float[] valleyReference = smoothElevation != null && smoothElevation.length == n ? smoothElevation : elevation;
         rasterizeHermiteChannels(seed, i0, j0, elevation, valleyReference, flood, accumulation,
-                visible, lake, profile, load, waterSurface, valleyInfluence, depthBoost, height, width, pixelSizeM);
+                visible, lake, profile, load, waterSurface, valleyInfluence, depthBoost, channelRadius, channelDepth,
+                height, width, pixelSizeM);
         long t5 = System.nanoTime();
 
         LOG.info("FluvialRiverNetwork.build ({}, {}) n={} phases (ms): priorityFlood={} accumulateRunoff={} "
@@ -195,7 +218,7 @@ public final class FluvialRiverNetwork {
                 j0, i0, n, millis(t0, t1), millis(t1, t2), millis(t2, t3), millis(t3, t4), millis(t4, t5),
                 millis(t0, t5));
 
-        return new RiverTopology(profile, load, lake, waterSurface, valleyInfluence, depthBoost, height, width);
+        return new RiverTopology(profile, load, lake, waterSurface, valleyInfluence, depthBoost, channelRadius, channelDepth, height, width);
     }
 
     private static long millis(long fromNanos, long toNanos) {
@@ -575,11 +598,12 @@ public final class FluvialRiverNetwork {
     }
 
     private static void rasterizeHermiteChannels(long seed, int i0, int j0,
-                                                  float[] elevation, float[] valleyReference, PriorityFlood flood,
-                                                  float[] accumulation, boolean[] visible, float[] lake,
-                                                  float[] profile, float[] load, float[] waterSurface,
-                                                  float[] valleyInfluence, float[] depthBoost,
-                                                  int height, int width, float pixelSizeM) {
+                                                float[] elevation, float[] valleyReference, PriorityFlood flood,
+                                                float[] accumulation, boolean[] visible, float[] lake,
+                                                float[] profile, float[] load, float[] waterSurface,
+                                                float[] valleyInfluence, float[] depthBoost, float[] channelRadius,
+                                                float[] channelDepth,
+                                                int height, int width, float pixelSizeM) {
         int n = height * width;
         float[] surface = flood.filledSurface;
         int[] downstream = flood.downstream;
@@ -589,22 +613,36 @@ public final class FluvialRiverNetwork {
         // upstream/downstream links are cell indexes.
         int[] channelCells = collectVisibleCells(visible, n);
         float[] radius = new float[n];
-        float scale = WorldPipelineModelConfig.nativeResolution() / pixelSizeM; // [长期记忆: 079] 档位乘子: s1=1.0f 位级不变
+        // [river-redo] river.width_exaggeration is read once per window here, not once per cell.
+        float widthExaggeration = TerrainDiffusionConfig.riverWidthExaggeration();
+        float metres = Math.max(1.0f, pixelSizeM);
         HydrologyParallel.forEachTask(channelCells.length, position -> {
             int idx = channelCells[position];
-            radius[idx] = radiusPixels(accumulation[idx], elevation[idx], scale); // [长期记忆: 079] 传入档位乘子
+            // [river-redo] width comes out of the physical law directly in metres-per-block;
+            // the s1-grid pixel budget and its scale multiplier are gone at the river-channel sites.
+            radius[idx] = radiusPixels(accumulation[idx], elevation[idx], metres, widthExaggeration);
         });
         long t1 = System.nanoTime();
         ReachShape shape = shapeReaches(seed, i0, j0, valleyReference, downstream, accumulation, visible,
                 channelCells, radius, height, width, pixelSizeM);
         long t2 = System.nanoTime();
+        // [river-redo] single source of truth for channel depth: computed once from the confined
+        // radius, discharge, slope and confinement boost; solver and carver both consume it.
+        float[] depth = channelDepths(surface, downstream, accumulation, channelCells, shape.radius,
+                shape.depthBoost, width, pixelSizeM);
         float[] level = solveWaterLevels(surface, valleyReference, downstream, flood.order, flood.orderSize,
-                visible, lake, channelCells, shape, height, width, pixelSizeM);
+                visible, lake, channelCells, shape, depth, height, width, pixelSizeM);
         long t3 = System.nanoTime();
         CenterlineGeometry geometry = smoothCenterlineGeometry(
                 seed, i0, j0, surface, downstream, accumulation, visible, channelCells,
                 shape.offsetRow, shape.offsetCol, height, width, pixelSizeM);
         long t4 = System.nanoTime();
+        // [river-redo] belt-and-suspenders: channel cells carry their confined radius even before
+        // stamping merges the per-disk values (stamping below max-merges to the same number).
+        for (int position = 0; position < channelCells.length; position++) {
+            channelRadius[channelCells[position]] = shape.radius[channelCells[position]];
+            channelDepth[channelCells[position]] = depth[channelCells[position]]; // same belt-and-suspenders for depth
+        }
         Object[] channelLocks = null;
         if (HydrologyParallel.isEnabled()) {
             channelLocks = new Object[CHANNEL_LOCK_COUNT];
@@ -615,7 +653,8 @@ public final class FluvialRiverNetwork {
         Object[] locks = channelLocks;
         HydrologyParallel.forEachTask(channelCells.length, position -> rasterizeChannelSegment(
                 channelCells[position], level, downstream, accumulation, visible, shape.radius, shape.depthBoost,
-                geometry, profile, load, waterSurface, valleyInfluence, depthBoost, height, width, locks));
+                depth, geometry, profile, load, waterSurface, valleyInfluence, depthBoost, channelRadius, channelDepth,
+                height, width, locks));
         long t5 = System.nanoTime();
         int visibleCount = channelCells.length;
         LOG.info("FluvialRiverNetwork.rasterizeHermiteChannels ({}, {}) n={} visible={} phases (ms): "
@@ -655,7 +694,7 @@ public final class FluvialRiverNetwork {
         int count = channelCells.length;
         float metres = Math.max(1.0f, pixelSizeM);
         int tangentSteps = Math.max(2, Math.min(24, Math.round(TANGENT_REACH_M / metres)));
-        float scale = WorldPipelineModelConfig.nativeResolution() / metres; // [长期记忆: 079] 谷宽下限换算乘子
+        // [river-redo] scale hoist removed: the confinement floor converts via metres directly.
         int scanPx = Math.max(2, Math.min(48, Math.round(VALLEY_FLOOR_SCAN_M / metres)));
         float[] bandPx = new float[MEANDER_BAND_M.length];
         float[] bandLog = new float[MEANDER_BAND_M.length];
@@ -754,7 +793,7 @@ public final class FluvialRiverNetwork {
             int idx = channelCells[position];
             loadOut[idx] = normalizedLoad(accumulation[idx]);
             float wanted = radius[idx];
-            float allowed = Math.max(MIN_CHANNEL_RADIUS_PX * scale, 0.5f * CONFINEMENT_FRACTION * floorPx[position]); // [长期记忆: 079] 下限同乘档位; floorPx 本随格数自缩
+            float allowed = Math.max(MIN_CHANNEL_RADIUS_M / metres, 0.5f * CONFINEMENT_FRACTION * floorPx[position]); // [river-redo] physical floor / metres; floorPx still rides grid semantics
             float used = Math.min(wanted, allowed);
             confined[idx] = used;
             boost[idx] = Math.min(MAX_CONFINEMENT_DEPTH_BOOST, (float) Math.sqrt(wanted / Math.max(used, 1e-3f)));
@@ -854,7 +893,7 @@ public final class FluvialRiverNetwork {
      */
     private static float[] solveWaterLevels(float[] surface, float[] reference, int[] downstream,
                                             int[] order, int orderSize, boolean[] visible, float[] lake,
-                                            int[] channelCells, ReachShape shape,
+                                            int[] channelCells, ReachShape shape, float[] depth,
                                             int height, int width, float pixelSizeM) {
         int n = height * width;
         float metres = Math.max(1.0f, pixelSizeM);
@@ -890,8 +929,11 @@ public final class FluvialRiverNetwork {
             }
             Arrays.sort(samples, 0, count);
             float hold = samples[Math.min(count - 1, (int) Math.floor(BANK_HOLD_QUANTILE * (count - 1)))];
-            float centreDepthBlocks = 1.20f + 4.65f * (float) Math.pow(clamp01(shape.loadOf(idx)), 0.58f);
-            float freeboard = Math.max(FREEBOARD_MIN_BLOCKS, FREEBOARD_DEPTH_FRACTION * centreDepthBlocks) * WorldPipelineModelConfig.nativeResolution(); // [长期记忆: 079] 竖直量按 s1 基准格 x 原生分辨率, 物理米数恒定
+            // [river-redo] freeboard follows the channel depth computed once in channelDepths (the
+            // old duplicate W/WIDTH_DEPTH_RATIO here had drifted from the carver's copy); the old
+            // 0.5-block floor (15 m) over-trenched every stream shallower than that.
+            float centreDepthM = depth[idx];
+            float freeboard = Math.max(FREEBOARD_MIN_M, FREEBOARD_DEPTH_FRACTION * centreDepthM);
             float held = hold - freeboard;
             float floor = Math.min(surface[idx], reference[idx]) - 1.5f * metres;
             float value = Math.min(surface[idx], Math.max(floor, held));
@@ -944,14 +986,15 @@ public final class FluvialRiverNetwork {
 
     private static void rasterizeChannelSegment(
             int idx, float[] surface, int[] downstream, float[] accumulation, boolean[] visible,
-            float[] radius, float[] boost, CenterlineGeometry geometry, float[] profile, float[] load,
-            float[] waterSurface, float[] valley, float[] depthBoost, int height, int width, Object[] locks) {
+            float[] radius, float[] boost, float[] depth, CenterlineGeometry geometry, float[] profile, float[] load,
+            float[] waterSurface, float[] valley, float[] depthBoost, float[] channelRadius, float[] channelDepth,
+            int height, int width, Object[] locks) {
         if (!visible[idx]) return;
         int down = downstream[idx];
         if (down < 0 || !visible[down]) {
             stampChannelPoint(geometry.row()[idx], geometry.col()[idx],
-                    surface[idx], accumulation[idx], radius[idx], boost[idx],
-                    profile, load, waterSurface, valley, depthBoost, height, width, locks);
+                    surface[idx], accumulation[idx], radius[idx], boost[idx], depth[idx],
+                    profile, load, waterSurface, valley, depthBoost, channelRadius, channelDepth, height, width, locks);
             return;
         }
 
@@ -972,8 +1015,9 @@ public final class FluvialRiverNetwork {
             float level = lerp(surface[idx], downstreamSurface, t);
             float sectionRadius = lerp(radius[idx], radius[down], t);
             float sectionBoost = lerp(boost[idx], boost[down], t);
-            stampChannelPoint(rr, cc, level, flow, sectionRadius, sectionBoost,
-                    profile, load, waterSurface, valley, depthBoost, height, width, locks);
+            float sectionDepth = lerp(depth[idx], depth[down], t);
+            stampChannelPoint(rr, cc, level, flow, sectionRadius, sectionBoost, sectionDepth,
+                    profile, load, waterSurface, valley, depthBoost, channelRadius, channelDepth, height, width, locks);
         }
     }
 
@@ -1116,9 +1160,9 @@ public final class FluvialRiverNetwork {
     }
 
     private static void stampChannelPoint(float centerR, float centerC, float surface, float flow,
-                                          float radius, float boost, float[] profile, float[] load,
+                                          float radius, float boost, float depth, float[] profile, float[] load,
                                           float[] waterSurface, float[] valley, float[] depthBoost,
-                                          int height, int width, Object[] locks) {
+                                          float[] channelRadius, float[] channelDepth, int height, int width, Object[] locks) {
         float valleyRadius = radius * VALLEY_INFLUENCE_RADII;
         int minR = Math.max(0, (int) Math.floor(centerR - valleyRadius - 0.75f));
         int maxR = Math.min(height - 1, (int) Math.ceil(centerR + valleyRadius + 0.75f));
@@ -1145,12 +1189,12 @@ public final class FluvialRiverNetwork {
                         || (section < profile[target] && normalizedLoad <= load[target]);
                 if (channelNoop && valleyValue <= valley[target]) continue;
                 if (locks == null) {
-                    updateChannelCell(target, section, normalizedLoad, surface, boost, valleyValue,
-                            profile, load, waterSurface, valley, depthBoost);
+                    updateChannelCell(target, section, normalizedLoad, surface, boost, radius, depth, valleyValue,
+                            profile, load, waterSurface, valley, depthBoost, channelRadius, channelDepth);
                 } else {
                     synchronized (locks[target & (locks.length - 1)]) {
-                        updateChannelCell(target, section, normalizedLoad, surface, boost, valleyValue,
-                                profile, load, waterSurface, valley, depthBoost);
+                        updateChannelCell(target, section, normalizedLoad, surface, boost, radius, depth, valleyValue,
+                                profile, load, waterSurface, valley, depthBoost, channelRadius, channelDepth);
                     }
                 }
             }
@@ -1158,11 +1202,15 @@ public final class FluvialRiverNetwork {
     }
 
     private static void updateChannelCell(int target, float section, float normalizedLoad, float surface,
-                                          float boost, float valleyValue,
+                                          float boost, float radius, float depth, float valleyValue,
                                           float[] profile, float[] load, float[] waterSurface,
-                                          float[] valley, float[] depthBoost) {
+                                          float[] valley, float[] depthBoost, float[] channelRadius, float[] channelDepth) {
         valley[target] = Math.max(valley[target], valleyValue);
         if (section <= 0.0f) return;
+        // [river-redo] merge the stamping disk's radius: every wet cell ends up holding the local
+        // channel half-width, which the carver's depth law reads (see DetailedRiverCarver).
+        channelRadius[target] = Math.max(channelRadius[target], radius);
+        channelDepth[target] = Math.max(channelDepth[target], depth); // [river-redo] depth max-merges exactly like the radius
         int sectionOrder = Float.compare(section, profile[target]);
         boolean strongerSection = sectionOrder > 0;
         boolean exactTieWithLowerSurface = sectionOrder == 0
@@ -1177,20 +1225,63 @@ public final class FluvialRiverNetwork {
         }
     }
 
-    private static float radiusPixels(float flow, float elevationM, float scale) {
+    /**
+     * Channel radius in grid cells from the drainage area via a real-world width law.
+     * [river-redo] W(A) = CHANNEL_WIDTH_COEF_M * A^CHANNEL_WIDTH_EXP metres over the
+     * runoff-weighted catchment A (km2): ~1.1 m at the 0.18 km2 visibility threshold,
+     * ~14 m at 100 km2, ~88 m at 1e4 km2, ~550 m at 1e6 km2. The old law sat 50-75x
+     * too fat in metres and saturated at the 16-pixel cap, which produced the constant
+     * trunk width and killed small streams; this replaces it at the river-channel sites
+     * (supersedes the 079 pixel trick there; lakes keep their pixel budget).
+     * {@code widthExaggeration} (river.width_exaggeration, default 1.0) multiplies the clamped
+     * physical width as a pure display gain; 1.0 is bit-identical to the raw law.
+     */
+    private static float radiusPixels(float flow, float elevationM, float metres, float widthExaggeration) {
+        float widthM = CHANNEL_WIDTH_COEF_M * (float) Math.pow(Math.max(1.0e-4f, flow), CHANNEL_WIDTH_EXP);
         float normalizedLoad = normalizedLoad(flow);
         float highAltitude = smoothRange(650.0f, 2600.0f, elevationM);
         float headwater = 1.0f - normalizedLoad;
-        float hydraulicRadius = MIN_CHANNEL_RADIUS_PX
-                + 0.34f * (float) Math.pow(Math.max(1.0f, flow / RILL_FLOW), 0.34)
-                + 0.90f * (float) Math.pow(Math.max(0.0f, flow), 0.28);
-        hydraulicRadius *= 1.0f - 0.48f * highAltitude * headwater;
-        float minimumRadius = MIN_CHANNEL_RADIUS_PX + 0.38f * (float) Math.sqrt(normalizedLoad);
-        float projectedRadius = Math.max(minimumRadius, hydraulicRadius)
-                * (1.75f + 0.50f * (float) Math.sqrt(normalizedLoad));
-        return Math.min(MAX_CHANNEL_RADIUS_PX, projectedRadius) * scale; // [长期记忆: 079] 半径常数按 s1 基准格, 出口乘档位
+        widthM *= 1.0f - 0.48f * highAltitude * headwater; // [river-redo] high-altitude shrink kept from the old law
+        widthM = Math.max(MIN_CHANNEL_RADIUS_M * 2.0f, Math.min(MAX_CHANNEL_RADIUS_M * 2.0f, widthM));
+        widthM *= widthExaggeration; // [river-redo] river.width_exaggeration: pure display gain on top of the physical clamp (1.0 = bit-identical)
+        return widthM * 0.5f / metres; // [river-redo] metres -> cells; scale semantics ride on metres itself
     }
 
+    /**
+     * [river-redo] Width-to-depth ratio of a reach, a live function instead of the old constant:
+     * steep mountain steps stay shallow, gentle lowland trunks run deep, and larger discharges
+     * get proportionally wider-and-shallower (downstream hydraulic geometry). Clamped to a
+     * real-world range.
+     */
+    private static float widthDepthRatio(float flowKm2, float slope) {
+        float dischargeTerm = (float) Math.pow(Math.max(1.0e-4f, flowKm2) / WDR_FLOW_REF_KM2, WDR_FLOW_EXP);
+        float slopeTerm = (float) Math.pow(Math.max(1.0e-5f, slope) / WDR_SLOPE_REF, WDR_SLOPE_EXP);
+        return Math.max(WDR_MIN, Math.min(WDR_MAX, WDR_BASE * dischargeTerm * slopeTerm));
+    }
+
+    /**
+     * [river-redo] Per channel-cell centre depth in metres, computed once here — the network owns
+     * discharge, longitudinal slope and valley confinement — and consumed by both the water-level
+     * solver and the carver: depth = confined width / widthDepthRatio, floored at 0.3 m, times the
+     * confinement boost (width lost to confinement returns as depth, kept from the old carver).
+     * Replaces the two drifted duplicates: the solver's W/WIDTH_DEPTH_RATIO copy (no steepness, no
+     * boost) and the carver's copy (with both). This is the single source of truth.
+     */
+    private static float[] channelDepths(float[] surface, int[] downstream, float[] accumulation,
+                                         int[] channelCells, float[] radius, float[] boost,
+                                         int width, float pixelSizeM) {
+        float[] depth = new float[radius.length];
+        float metres = Math.max(1.0f, pixelSizeM);
+        HydrologyParallel.forEachTask(channelCells.length, position -> {
+            int idx = channelCells[position];
+            float slope = channelSlope(surface, idx, downstream[idx], width, pixelSizeM);
+            float widthM = 2.0f * radius[idx] * metres;
+            float centreDepthM = Math.max(0.3f, widthM / widthDepthRatio(accumulation[idx], slope));
+            if (boost[idx] > 1.0f) centreDepthM *= boost[idx]; // width lost to confinement returns as depth (kept)
+            depth[idx] = centreDepthM;
+        });
+        return depth;
+    }
     private static float channelSlope(float[] surface, int idx, int down, int width, float pixelSizeM) {
         if (surface == null || idx < 0 || down < 0) return 0.001f;
         int r = idx / width;
@@ -2600,13 +2691,19 @@ public final class FluvialRiverNetwork {
      */
     public record RiverTopology(float[] channelProfile, float[] channelLoad, float[] lakeDepth,
                                 float[] waterSurface, float[] valleyInfluence, float[] depthBoost,
-                                int height, int width) {
+                                float[] channelRadius, float[] channelDepth, int height, int width) {
+        // [river-redo] channelRadius: local channel half-width in grid cells for every stamped wet
+        // cell (merged at stamp time), exported so the carver derives depth from the real width
+        // instead of the saturated load proxy.
+        // [river-redo] channelDepth: per-cell centre depth in metres, computed once in
+        // channelDepths (confined width / widthDepthRatio, times the confinement boost) and
+        // max-merged at stamp time exactly like channelRadius; the carver consumes it directly.
         static RiverTopology empty(int height, int width) {
             int n = height * width;
             float[] surface = new float[n];
             Arrays.fill(surface, Float.NaN);
             return new RiverTopology(new float[n], new float[n], new float[n], surface,
-                    new float[n], new float[n], height, width);
+                    new float[n], new float[n], new float[n], new float[n], height, width);
         }
     }
 }

@@ -65,6 +65,8 @@ public final class TerrainDiffusionConfig {
      * per-world scale record existed was built at, so it is the only value that can never seam.
      */
     private static final int DEFAULT_WORLD_SCALE = 2;
+    /** [river-redo] Fallback for {@code river.width_exaggeration}: 1.0 leaves the physical width law untouched. */
+    private static final float DEFAULT_RIVER_WIDTH_EXAGGERATION = 1.0f;
 
     static {
         loadDefaults();
@@ -536,6 +538,18 @@ public final class TerrainDiffusionConfig {
      */
     public static int worldScaleDefault() {
         return readInt("world_scale.default", DEFAULT_WORLD_SCALE);
+    }
+
+    /**
+     * [river-redo] Configured channel width exaggeration ({@code river.width_exaggeration}),
+     * 0.1..100. A pure display gain on top of the physical width law: every channel widens, and
+     * through the width-to-depth ratio also deepens, proportionally; drainage shape is unchanged.
+     * 1.0 = true physical widths. Terrain-affecting: already-generated hydrology caches keep the
+     * width they were built with (the cache keys on the algorithm version, not on this value), so
+     * rotate {@code hydrology.disk_cache.namespace} or clear the cache after changing it.
+     */
+    public static float riverWidthExaggeration() {
+        return readFloatInRange("river.width_exaggeration", DEFAULT_RIVER_WIDTH_EXAGGERATION, 0.1f, 100.0f);
     }
     private static void loadDefaults() {
         boolean loadedFromResource = false;

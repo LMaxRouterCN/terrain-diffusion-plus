@@ -11,6 +11,11 @@ public final class DetailedRiverCarver {
     private static final Logger LOG = LoggerFactory.getLogger(DetailedRiverCarver.class);
     private static final int BED_SMOOTHING_PASSES = 2;
     private static final int BANK_SOFTENING_PASSES = 2;
+    // [river-redo] the width-to-depth ratio is no longer a constant here: it is a live function of
+    // discharge and slope (FluvialRiverNetwork.widthDepthRatio), and the finished depth arrives
+    // through RiverTopology.channelDepth (computed once in FluvialRiverNetwork.channelDepths).
+    /** [river-redo] Depth tapers as profile^BANK_EXPO so the shoreline wades in instead of a step. */
+    private static final float BANK_EXPO = 0.7f;
     private static final float LAKE_MIN_DEPTH_M = 0.75f;
     private static final int[] DR = {-1,-1,-1,0,0,1,1,1};
     private static final int[] DC = {-1,0,1,-1,1,-1,0,1};
@@ -45,24 +50,27 @@ public final class DetailedRiverCarver {
                 // in from the shore, so shorelines wade in instead of dropping two blocks.
                 depthBlocks = Math.min(20.0f * scale, lakeDepth / Math.max(1.0f, metresPerBlock)); // [长期记忆: 079] 湖深帽按 s1 基准格
             } else if (profile > 0.0f) {
-                float load = clamp01(topology.channelLoad()[idx]);
+                float load = clamp01(topology.channelLoad()[idx]); // [river-redo] kept: it still feeds the cut cap below
                 float slope = channelSurfaceSlope(topology.waterSurface(), topology.channelProfile(),
                         idx, height, width, metresPerBlock);
+                // [river-redo] steepness now only feeds the excavation cap below; its old depth role
+                // (shallow steep beds) moved into FluvialRiverNetwork.widthDepthRatio's slope term.
                 float steepness = smoothUnit(clamp01((slope - 0.035f) / 0.18f));
-                // Both width and depth now grow continuously with downstream accumulation.
-                float centreDepth = 1.20f + 4.65f * (float) Math.pow(load, 0.58f);
-                centreDepth = 1.0f + (centreDepth - 1.0f) * (1.0f - 0.70f * steepness);
-                // Width lost to valley confinement comes back as depth.
-                float boost = topology.depthBoost()[idx];
-                if (boost > 1.0f) centreDepth = 1.0f + (centreDepth - 1.0f) * boost;
+                // [river-redo] depth is computed once in FluvialRiverNetwork.channelDepths — confined
+                // width over a discharge/slope-dependent width-to-depth ratio, times the valley
+                // confinement boost — and max-merged at stamp time into channelDepth exactly like
+                // channelRadius. The carver only consumes it; this replaces the duplicated depth law
+                // that used to live here and had drifted from the level solver's copy.
+                float centreDepthM = Math.max(0.3f, topology.channelDepth()[idx]);
                 float roundedProfile = smoothUnit(smoothUnit(profile));
-                float edgeDepth = 0.28f + 0.12f * (1.0f - steepness);
-                depthBlocks = (edgeDepth + (centreDepth - edgeDepth) * roundedProfile) * scale; // [长期记忆: 079] 河深公式按 s1 基准格, 出口乘档位
+                // [river-redo] continuous cross-section: depth tapers as profile^BANK_EXPO toward
+                // the shoreline, so the bank wades in instead of the old two-step edge wall.
+                depthBlocks = centreDepthM * (float) Math.pow(roundedProfile, BANK_EXPO) / metresPerBlock;
 
                 // A curved footprint may touch a high side-slope. Limit local excavation there
                 // instead of cutting a trench merely to force the full nominal width through.
                 float maximumCutBlocks = (1.0f + 1.5f * (float) Math.sqrt(load)
-                        + 3.5f * roundedProfile) * (1.0f - 0.35f * steepness) * scale; // [长期记忆: 079] 刻深上限同乘
+                        + 3.5f * roundedProfile) * (1.0f - 0.35f * steepness) * scale; // [长期记忆: 079] 刻深上限同乘 (kept verbatim: symptom-3 candidate unproven, no behavior change this round)
                 float target = surface - depthBlocks * metresPerBlock;
                 bedTarget[idx] = Math.max(target,
                         detailedElevation[idx] - maximumCutBlocks * metresPerBlock);
