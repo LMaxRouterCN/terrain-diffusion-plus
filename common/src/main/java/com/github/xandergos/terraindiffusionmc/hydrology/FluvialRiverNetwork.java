@@ -410,7 +410,12 @@ public final class FluvialRiverNetwork {
             int r = idx / width;
             int c = idx - r * width;
             float precipDensity = hasClimate ? precipitationDensity(climate[2 * n + idx]) : 1.0f;
-            float threshold = RILL_FLOW / (density.sample(r, c) * precipDensity);
+            // [v21-throughflow 2026-12-08] The precipitation gate judges where rivers are BORN, not
+            // where they may flow: rim cells (the 2-cell window border) are where boundary inflow
+            // enters, so they face the relaxed bar (regional density only, no local-rain penalty) -
+            // a through-river entering a dry window must not die on the seam (HYDROLOGY.md 14 #3).
+            boolean rim = r <= 1 || c <= 1 || r >= height - 2 || c >= width - 2;
+            float threshold = RILL_FLOW / (density.sample(r, c) * (rim ? 1.0f : precipDensity));
             candidate[idx] = elevation[idx] > SEA_LEVEL_METERS && accumulation[idx] >= threshold;
         });
         HydrologyParallel.forEachIndex(0, n, idx -> {
@@ -419,6 +424,28 @@ public final class FluvialRiverNetwork {
                 hasCandidateUpstream[downstream[idx]] = true;
             }
         });
+        // [v21-throughflow 2026-12-08] Through-flow sweep, Nile mode (HYDROLOGY.md 14 #3): local
+        // rain decides whether a river can be born here, but upstream water carries a live river
+        // across dry land. Headwaters-to-outlets pass: a candidate cell feeds its downstream
+        // neighbour through the relaxed bar (no local-precipitation penalty), so candidacy
+        // propagates from real sources down through arid interiors. Desert-born rivers still
+        // die - nothing feeds them.
+        for (int oi = orderSize - 1; oi >= 0; oi--) {
+            int idx = order[oi];
+            if (!candidate[idx]) continue;
+            int down = downstream[idx];
+            if (down < 0 || candidate[down]) continue;
+            int r = down / width;
+            int c = down - r * width;
+            float relaxed = RILL_FLOW / density.sample(r, c);
+            if (elevation[down] > SEA_LEVEL_METERS && accumulation[down] >= relaxed) {
+                candidate[down] = true;
+                if (downstream[down] >= 0) {
+                    // The newly fed cell is now a live upstream for its own downstream neighbour.
+                    hasCandidateUpstream[downstream[down]] = true;
+                }
+            }
+        }
         if (!blockLowSources) return candidate;
 
         boolean[] visible = new boolean[n];

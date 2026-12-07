@@ -37,7 +37,7 @@ public final class HydrologyProvider {
     private static final Logger LOG = LoggerFactory.getLogger(HydrologyProvider.class);
 
     /** Increment when generated hydrology or compact encoding becomes semantically incompatible. */
-    private static final int ALGORITHM_VERSION = 20; // [wdr-v20 2026-12-08] WDR clamp [8,120] removed - the live ratio runs open; old caches auto-regenerate (v19: live WDR (discharge/slope) + single-source depth; supersedes v18)
+    private static final int ALGORITHM_VERSION = 21; // [v21-throughflow 2026-12-08] through-river gate (HYDROLOGY.md 14 #3): local precipitation gates river birth (source cells + window rim), upstream-fed transit passes the relaxed bar (RILL_FLOW / regional density, no precip penalty) - Nile mode; old caches auto-regenerate (v20: unclamped live WDR; supersedes v19)
     private static final int DISK_FORMAT_VERSION = 3;
     private static final int DISK_MAGIC = 0x54444859; // TDHY
     /** Keeps the initial explorer viewport centered on a canonical grid boundary-compatible origin. */

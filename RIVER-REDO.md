@@ -149,3 +149,73 @@ v20 (新 jar 20261208004928 直调):
 - 双 jar 对照(v19 20261207210740 vs v20 20261208004928, 同一探针): 未被钳的格子两 jar 逐位一致 → 无 build skew, 公式与产物一直同源
 - v19 原表(上文 L96 / HYDROLOGY.md 旧表) 5%/20% 行中间三列转录有误(5% Q500 原记 18.7, 直调 23.49), 端点列无误; HYDROLOGY.md 表已勘误并更新为 v20 去钳值
 - v19→v20 差集恰为原下限 8 钳住的格子(0.1% 全行, 1% Q0.5/Q5) — 行为变更精确等于授权意图
+
+## v21 过境河门 (2026-12-08 01:17, 无人值守, max 睡前授权"缺口能干的都干")
+- 设计(按 HYDROLOGY.md 14 #3 原思路): 降水门只判河的出生地 — ①源头格与窗口边 2 格走降水门; ②其余格若上游已是活河, 走宽松门 RILL_FLOW/riverDensity(不除降水), candidacy 沿拓扑序(源头→出口)向下游传播; ③干旱区自生河无活上游喂水仍死, 门3 连通性不变。全湿窗零变化, 效果集中湿→干跨界与窗外进水。
+- 晨报请 max 追认两点: a. 窗边 2 格放宽(文档原句未明说, 但窗外进来的过境河不放宽死在缝上, 与既有 borderContinuation 同一哲学); b. 宽松门水位=RILL_FLOW/riverDensity(中性气候同门, 保守; 嫌河多可抬)。
+- 过程记录: ①首轮探针断言先于打印, 输出被吞零证据(流程自纠: 证据必须先于判决); ②v2 全栈显示 RiverDensityField→BiomeClassifier→TerrainBiomeRegistry→GsonBuilder 链, 探针 classpath 补 gson(2.x)后通; ③v21 注释首行缩进 16→8 修复并重建(源码-jar 同构纪律)。
+- 双 jar 合成世界对拍(20x20 湿山1500mm/旱漠0mm, 河格 accumulation=2x宽松门, 严格落于宽/严两门之间, 与密度场无关):
+v20 (20261208004928):
+    SLF4J: No SLF4J providers were found.
+    SLF4J: Defaulting to no-operation (NOP) logger implementation
+    SLF4J: See https://www.slf4j.org/codes.html#noProviders for further details.
+    v20-jar(20261208004928): RiverDensityField is NESTED in FRN
+    v20-jar(20261208004928): RILL_FLOW=0.16 SEA_LEVEL=0.0 PRECIP_FLOOR=0.12 densityDeterministic=false precipDensity(0)=0.12 precipDensity(1500)=1.0
+    v20-jar(20261208004928): WARN density field nondeterministic - numbers below unreliable
+    v20-jar(20261208004928): col10 per-row [d pd acc strict relaxed vis]:
+    v20-jar(20261208004928):   r=00 d=0.5587 pd=1.00 acc=0.57275 strict=0.28637 relaxed=0.28637 vis=true
+    v20-jar(20261208004928):   r=01 d=0.5585 pd=1.00 acc=0.57293 strict=0.28646 relaxed=0.28646 vis=true
+    v20-jar(20261208004928):   r=02 d=0.5584 pd=1.00 acc=0.57311 strict=0.28655 relaxed=0.28655 vis=true
+    v20-jar(20261208004928):   r=03 d=0.5582 pd=1.00 acc=0.57329 strict=0.28664 relaxed=0.28664 vis=true
+    v20-jar(20261208004928):   r=04 d=0.5580 pd=1.00 acc=0.57347 strict=0.28673 relaxed=0.28673 vis=true
+    v20-jar(20261208004928):   r=05 d=0.5578 pd=1.00 acc=0.57365 strict=0.28682 relaxed=0.28682 vis=true
+    v20-jar(20261208004928):   r=06 d=0.5577 pd=1.00 acc=0.57383 strict=0.28691 relaxed=0.28691 vis=true
+    v20-jar(20261208004928):   r=07 d=0.5575 pd=1.00 acc=0.57401 strict=0.28700 relaxed=0.28700 vis=true
+    v20-jar(20261208004928):   r=08 d=0.5573 pd=1.00 acc=0.57419 strict=0.28709 relaxed=0.28709 vis=true
+    v20-jar(20261208004928):   r=09 d=0.5571 pd=1.00 acc=0.57437 strict=0.28718 relaxed=0.28718 vis=true
+    v20-jar(20261208004928):   r=10 d=0.5570 pd=0.12 acc=0.57455 strict=2.39396 relaxed=0.28727 vis=false
+    v20-jar(20261208004928):   r=11 d=0.5568 pd=0.12 acc=0.57473 strict=2.39471 relaxed=0.28737 vis=false
+    v20-jar(20261208004928):   r=12 d=0.5566 pd=0.12 acc=0.57491 strict=2.39547 relaxed=0.28746 vis=false
+    v20-jar(20261208004928):   r=13 d=0.5564 pd=0.12 acc=0.57509 strict=2.39622 relaxed=0.28755 vis=false
+    v20-jar(20261208004928):   r=14 d=0.5563 pd=0.12 acc=0.57527 strict=2.39698 relaxed=0.28764 vis=false
+    v20-jar(20261208004928):   r=15 d=0.5561 pd=0.12 acc=0.57546 strict=2.39773 relaxed=0.28773 vis=false
+    v20-jar(20261208004928):   r=16 d=0.5559 pd=0.12 acc=0.57564 strict=2.39849 relaxed=0.28782 vis=false
+    v20-jar(20261208004928):   r=17 d=0.5557 pd=0.12 acc=0.57582 strict=2.39925 relaxed=0.28791 vis=false
+    v20-jar(20261208004928):   r=18 d=0.5556 pd=0.12 acc=0.57600 strict=2.40000 relaxed=0.28800 vis=false
+    v20-jar(20261208004928):   r=19 d=0.5554 pd=0.12 acc=0.57618 strict=2.40076 relaxed=0.28809 vis=false
+    v20-jar(20261208004928): col3 r18 d=0.55645275 acc=0.5750713 strict=2.3961303 relaxed=0.28753564 vis18=false vis19=false
+    v20-jar(20261208004928): col10 visibleRows=10 lastRow=9 | col3 visibleRows=0 | total=10
+    v20-jar(20261208004928): PASS (expected col10=10 col3=0 total=10)
+v21 (lmaxs-terrain-diffusion-fork-230.1.2.0+1.20.1+forge-20261208011723.jar):
+    SLF4J: No SLF4J providers were found.
+    SLF4J: Defaulting to no-operation (NOP) logger implementation
+    SLF4J: See https://www.slf4j.org/codes.html#noProviders for further details.
+    v21-jar(new): RiverDensityField is NESTED in FRN
+    v21-jar(new): RILL_FLOW=0.16 SEA_LEVEL=0.0 PRECIP_FLOOR=0.12 densityDeterministic=false precipDensity(0)=0.12 precipDensity(1500)=1.0
+    v21-jar(new): WARN density field nondeterministic - numbers below unreliable
+    v21-jar(new): col10 per-row [d pd acc strict relaxed vis]:
+    v21-jar(new):   r=00 d=0.5587 pd=1.00 acc=0.57275 strict=0.28637 relaxed=0.28637 vis=true
+    v21-jar(new):   r=01 d=0.5585 pd=1.00 acc=0.57293 strict=0.28646 relaxed=0.28646 vis=true
+    v21-jar(new):   r=02 d=0.5584 pd=1.00 acc=0.57311 strict=0.28655 relaxed=0.28655 vis=true
+    v21-jar(new):   r=03 d=0.5582 pd=1.00 acc=0.57329 strict=0.28664 relaxed=0.28664 vis=true
+    v21-jar(new):   r=04 d=0.5580 pd=1.00 acc=0.57347 strict=0.28673 relaxed=0.28673 vis=true
+    v21-jar(new):   r=05 d=0.5578 pd=1.00 acc=0.57365 strict=0.28682 relaxed=0.28682 vis=true
+    v21-jar(new):   r=06 d=0.5577 pd=1.00 acc=0.57383 strict=0.28691 relaxed=0.28691 vis=true
+    v21-jar(new):   r=07 d=0.5575 pd=1.00 acc=0.57401 strict=0.28700 relaxed=0.28700 vis=true
+    v21-jar(new):   r=08 d=0.5573 pd=1.00 acc=0.57419 strict=0.28709 relaxed=0.28709 vis=true
+    v21-jar(new):   r=09 d=0.5571 pd=1.00 acc=0.57437 strict=0.28718 relaxed=0.28718 vis=true
+    v21-jar(new):   r=10 d=0.5570 pd=0.12 acc=0.57455 strict=2.39396 relaxed=0.28727 vis=true
+    v21-jar(new):   r=11 d=0.5568 pd=0.12 acc=0.57473 strict=2.39471 relaxed=0.28737 vis=true
+    v21-jar(new):   r=12 d=0.5566 pd=0.12 acc=0.57491 strict=2.39547 relaxed=0.28746 vis=true
+    v21-jar(new):   r=13 d=0.5564 pd=0.12 acc=0.57509 strict=2.39622 relaxed=0.28755 vis=true
+    v21-jar(new):   r=14 d=0.5563 pd=0.12 acc=0.57527 strict=2.39698 relaxed=0.28764 vis=true
+    v21-jar(new):   r=15 d=0.5561 pd=0.12 acc=0.57546 strict=2.39773 relaxed=0.28773 vis=true
+    v21-jar(new):   r=16 d=0.5559 pd=0.12 acc=0.57564 strict=2.39849 relaxed=0.28782 vis=true
+    v21-jar(new):   r=17 d=0.5557 pd=0.12 acc=0.57582 strict=2.39925 relaxed=0.28791 vis=true
+    v21-jar(new):   r=18 d=0.5556 pd=0.12 acc=0.57600 strict=2.40000 relaxed=0.28800 vis=true
+    v21-jar(new):   r=19 d=0.5554 pd=0.12 acc=0.57618 strict=2.40076 relaxed=0.28809 vis=true
+    v21-jar(new): col3 r18 d=0.55645275 acc=0.5750713 strict=2.3961303 relaxed=0.28753564 vis18=true vis19=true
+    v21-jar(new): col10 visibleRows=20 lastRow=19 | col3 visibleRows=2 | total=22
+    v21-jar(new): PASS (expected col10=20 col3=2 total=22)
+- 部署: 新 jar 上岗, v20 jar 留 .bak-wdrv20 锚; ALGORITHM_VERSION 21, 旧缓存自动重生成。
+- 遗留观察点: 干旱区可见河数量上升幅度 + 沙漠宽河 W 律观感 — 游戏目测定夺。
