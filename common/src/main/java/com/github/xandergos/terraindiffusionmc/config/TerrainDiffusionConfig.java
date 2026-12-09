@@ -542,11 +542,11 @@ public final class TerrainDiffusionConfig {
 
     /**
      * [river-redo] Configured channel width exaggeration ({@code river.width_exaggeration}),
-     * 0.1..100. A pure display gain on top of the physical width law: every channel widens, and
-     * through the width-to-depth ratio also deepens, proportionally; drainage shape is unchanged.
-     * 1.0 = true physical widths. Terrain-affecting: already-generated hydrology caches keep the
-     * width they were built with (the cache keys on the algorithm version, not on this value), so
-     * rotate {@code hydrology.disk_cache.namespace} or clear the cache after changing it.
+     * 0.1..100. A pure display gain: since v22 it widens only the stamped footprint (wet disk +
+     * valley influence band) and never the physics - depth, water levels and drainage shape stay
+     * at the physical law's values. 1.0 = true physical widths.
+     * [v22] Cache-friendly: K is part of the hydrology tile cache key (memory + disk path), so
+     * changing it regenerates under a new cache entry - no manual namespace rotation needed.
      */
     public static float riverWidthExaggeration() {
         return readFloatInRange("river.width_exaggeration", DEFAULT_RIVER_WIDTH_EXAGGERATION, 0.1f, 100.0f);

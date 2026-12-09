@@ -37,8 +37,8 @@ public final class HydrologyProvider {
     private static final Logger LOG = LoggerFactory.getLogger(HydrologyProvider.class);
 
     /** Increment when generated hydrology or compact encoding becomes semantically incompatible. */
-    private static final int ALGORITHM_VERSION = 21; // [v21-throughflow 2026-12-08] through-river gate (HYDROLOGY.md 14 #3): local precipitation gates river birth (source cells + window rim), upstream-fed transit passes the relaxed bar (RILL_FLOW / regional density, no precip penalty) - Nile mode; old caches auto-regenerate (v20: unclamped live WDR; supersedes v19)
-    private static final int DISK_FORMAT_VERSION = 3;
+    private static final int ALGORITHM_VERSION = 22; // [v22-display-k 2026-12-09] display K decoupled from physics: width_exaggeration moved from radiusPixels to the stamping footprint (depth no longer scales with K); WDR slope exponent 0.5->0.3 (Manning); TileKey + disk path carry K so caches switch automatically (supersedes v21-throughflow)
+    private static final int DISK_FORMAT_VERSION = 4; // [v22] K field added to the tile header (after tileJ)
     private static final int DISK_MAGIC = 0x54444859; // TDHY
     /** Keeps the initial explorer viewport centered on a canonical grid boundary-compatible origin. */
     public static final int GRID_ORIGIN = -512;
@@ -56,7 +56,7 @@ public final class HydrologyProvider {
         HydrologyTile generate(int coreI0, int coreJ0, int coreSize, int halo, int scale, boolean blockLowAltitudeSources);
     }
 
-    private record TileKey(long seed, int scale, boolean blockLowAltitudeSources, int tileI, int tileJ, int algorithmVersion) {}
+    private record TileKey(long seed, int scale, boolean blockLowAltitudeSources, int tileI, int tileJ, int algorithmVersion, float widthExaggeration) {} // [v22] K is part of the cache identity
 
     private final TileGenerator generator;
     private final int tileSize;
@@ -240,14 +240,14 @@ public final class HydrologyProvider {
     /** Memory-cache probe only: never generates and never touches the disk cache. */
     private HydrologyTile residentTile(long seed, int scale, boolean blockLowAltitudeSources,
                                        int tileI, int tileJ) {
-        TileKey key = new TileKey(seed, scale, blockLowAltitudeSources, tileI, tileJ, ALGORITHM_VERSION);
+        TileKey key = new TileKey(seed, scale, blockLowAltitudeSources, tileI, tileJ, ALGORITHM_VERSION, TerrainDiffusionConfig.riverWidthExaggeration()); // [v22] K in the key
         synchronized (this) {
             return cache.get(key);
         }
     }
 
     private HydrologyTile getTile(long seed, int scale, boolean blockLowAltitudeSources, int tileI, int tileJ) {
-        TileKey key = new TileKey(seed, scale, blockLowAltitudeSources, tileI, tileJ, ALGORITHM_VERSION);
+        TileKey key = new TileKey(seed, scale, blockLowAltitudeSources, tileI, tileJ, ALGORITHM_VERSION, TerrainDiffusionConfig.riverWidthExaggeration()); // [v22] K in the key
         synchronized (this) {
             HydrologyTile cached = cache.get(key);
             if (cached != null) {
@@ -380,7 +380,8 @@ public final class HydrologyProvider {
             if (in.readInt() != ALGORITHM_VERSION) throw new IOException("algorithm version mismatch");
             if (in.readLong() != key.seed) throw new IOException("seed mismatch");
             if (in.readInt() != key.scale || in.readBoolean() != key.blockLowAltitudeSources
-                    || in.readInt() != key.tileI || in.readInt() != key.tileJ) {
+                    || in.readInt() != key.tileI || in.readInt() != key.tileJ
+                    || in.readFloat() != key.widthExaggeration) { // [v22] K: cache identity part
                 throw new IOException("tile key mismatch");
             }
             int originI = in.readInt();
@@ -435,6 +436,7 @@ public final class HydrologyProvider {
                     out.writeBoolean(key.blockLowAltitudeSources);
                     out.writeInt(key.tileI);
                     out.writeInt(key.tileJ);
+                    out.writeFloat(key.widthExaggeration); // [v22] K: cache identity part
                     out.writeInt(tile.originI);
                     out.writeInt(tile.originJ);
                     out.writeInt(tileSize);
@@ -468,6 +470,7 @@ public final class HydrologyProvider {
                 .resolve(seedDirectory)
                 .resolve("scale-" + key.scale)
                 .resolve(key.blockLowAltitudeSources ? "sources-min-775m" : "sources-unrestricted")
+                .resolve("k" + key.widthExaggeration) // [v22] K part of the on-disk cache identity
                 .resolve(key.tileI + "_" + key.tileJ + ".tdh");
     }
 

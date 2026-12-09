@@ -256,3 +256,52 @@ encodeWaterMask = 标量强度, 非 8bit 位域: value = max(profile×(0.55+0.45
 ③ 颈判据: 交叉点对直线距 < 3×河半径 且 沿河路径距 > 4×直线距。初值, 探针对拍后再定。
 ④ 落章: 先 a(纯注水, 下游零改动已证实), 观感验收后再议 b。
 ⑤ 月痕深: 1.5~2.5m(≥carver 湖阈值 0.75m, 湖盆碗形自动成; 注水自带深帽防深潭 — carver 湖分支无 maximumCut 保护)。
+
+### td-explore 反馈 + K 调试开工 (2026-12-08 15:37)
+max 原话: "td-explore只能固定大小一块一块看,做不到选一个大区域然后等他慢慢加载,而且界面全英文,难搞,以后优化一下吧"
+- 挂账(以后): ①td-explore 大区域选择+渐进加载 ②界面中文化。
+max 原话: "大河太难找了,得调k了,不然后续都测不了" → K 调试环境配好后他回来直接测大河观感。
+- 计划: grep 键名/类型/默认值 → 实例 config 手动加键(loadOverrides 只覆盖不回写, 不自动补键) → K=4 起始(案卷推荐 3~4 的上限, 深度连带×4 可见性最好)。写入前备份原文件, 可回退。
+
+### K=4 调试写入测试实例 (2026-12-08 15:40)
+- 目标: E:\MC\.minecraft\versions\TEST 1.20.1-Forge_47.4.10\config\terrain-diffusion-mc\terrain-diffusion-mc.properties (Properties 格式, 非根目录, 子目录 config\terrain-diffusion-mc\)。
+- 已备份 .bak-20261208; 写入 river.width_exaggeration=4.0; 生效须重启整个游戏实例 (类加载 static 块只读一次)。
+- 测后回滚: 删该行或还原 bak; 部署默认仍 K=1 (按现实定案), K=4 仅观感调试。
+- 机制注: 文件已存在时新键不自动补 (loadOverrides 只 putAll 现有键), 手动加键即为此; 文件不存在时才播种默认资源。
+
+### 纠偏: 模板已有 river 键, 上轮推断错误 (2026-12-08 15:42)
+- 实锤: 默认资源模板 terrain-diffusion-mc.properties L27 已含 river.width_exaggeration=1.0; 源码被读键仅此一个。
+- 上轮错误推断: "模板从未暴露 river 旋钮" —— 把实例老文件缺键误推成模板缺键。判据法(先侦察后落盘)拦住了据此的"补模板"误操作。
+- 真实机制: 实例 properties 播种于 v18 之前(当时无此键), loadOverrides 只 putAll 不回写, 老文件键集冻结在播种日; 新键靠代码 fallback 默认值隐性生效。
+- 设计决策点(留 max): 是否让 loadOverrides 加载后把缺失键回写进老文件(带注释, 让新旋钮对老用户可见)? 上游保守折衷 vs 配置自播种完整形态的取舍, 挂账待议。
+- (2026-12-08 17:43) max 反馈 K=4 无感, 应 max 要求改 K=30 续测; 提醒: 旋钮仅世界生成阶段生效, 已生成区块不重算, 观测须去新区块。备份 .bak-20261208 仍在。
+- (2026-12-08 17:46) jar 验证: 实例 jar 为 2026-12-08 01:17 构建, 字节码含 width_exaggeration, K 旋钮受支持 → K=4 已生效但观感不足(max 标准: 地图缩放6下河宽起码5-20格才可测)。 - K=30 已写入等待重启重测; 本轮任务=验证链路可见性(非观感调优), 若 K=30 仍无感则判定链路断点 bug, 转 bug 排查。 - 观感最终目标对应 K 约为 5~10, 待链路确认后回调。
+
+## [2026-12-08 深夜] K=30 实测战报 + K 泄漏根因终认(max 游戏中, 未拍板勿动代码)
+- 五环验证闭环: namespace=k30 轮换后 K=30 生效(k30 缓存 74 文件 2368MiB 全新落盘), 上轮"无感"根因=缓存短路, 修法双确认.
+- 十症状实测(max 原话 21:55): 深沟 31 格(河面129/河底98)/斜率0深 斜率高正常(2-5格)/河湖断层/河中石柱/隔板周期~10格/河液面沉1-5格(湖齐平)/1-2格岸+垂直切壁/源头圆润/全程等宽等深/河湖区块边界整齐截断.
+- 根因#1 K 泄漏进深度(铁证): L651 radius 吃 K → L1274 乘 K → L1306 channelDepths 从 radius 反推宽 → L1307 depth=width/WDR → 深×30. 违背"K 只管宽度"(max 拍板原话).
+- 根因#2 WDR 缓坡塌陷(094 复核完): 实测 0.435 vs 理论 0.436(坡 5e-5); 陡坡"深2-5格正常"=同公式反解坡 0.2-1.25%.
+- 根因#3 等宽候选: BoundaryInflowResolver=死骨架零接线 → 汇流在 2048m 窗口封闭累加 → 物理宽挤 1.9-3.2m 窄带; 竞争候选=MAX_CHANNEL_RADIUS_M 帽咬死(值侦察中).
+- 修复决策包(待拍板): A'=K 乘法挪到深度推导下游+版本→22(简单/能干); TileKey 加 K=挂账转正(一般/能干, K 换挡自动轮缓存, L83 手动舞退役); WDR 三选一独立拍板. B-full 因 channelRadius 零外部消费者=搬 stamping 管线, 降级不推荐.
+- 环境坑: versions\ 目录藏 168 个 java 旧源码副本(grep 污染源), 处置待 max; 隔板 10 格周期与雕刻步长无关(DRC 全格雕刻无 stride), 新候选=切深帽交替咬合/水面台阶, 需坐标终判.
+
+## [2026-12-08 23:1x] 侦察#5 判读 + 两处自首修正
+- 自首#3: resolver 实际已接线(LocalTerrainProvider L1047-1053, 实参 lambda 调 coarseDrainageProvider.boundaryInflow 传入 FRN.build); 上轮"零接线死骨架"系搜索词漏形态误判(第三次). 等宽两候选(窗口封闭+帽咬死)全灭, 等宽案当前无解释; 末线索 = CDP.computeBoundaryInflow L680 空数组早退分支是否常态触发, 侦察#6 终判.
+- 隔板采样步长候选死: CHANNEL_SAMPLE_STEP_PX=0.2px(约每1米一戳, 密于河宽一个量级); 切深帽数值校验=缓坡帽27~36格 vs 深31格边际咬合, 解释不了周期性; 结案需隔板坐标+tile数据.
+- 机制修正: tile 落盘 = compactElevation(short)/waterMask(profile+load+lakeDepth打包byte)/waterSurface(short)/snow(byte), 不存 radius/depth 数组; K 经 footprint 范围烤进 profile、深度烤进 waterSurface 绑死缓存; 结论(TileKey+K 必要)不变.
+- A' 精确落点: radiusPixels 摘 K 参数→radius 全链物理值; K 仅 stampChannelPoint 入口乘一次; channelDepths/水位/雕刻吃物理宽深; ALGORITHM_VERSION 21→22 作废 k30 毒 tile(74张). 症状⑥液面下沉疑深沟连带, 修后留观.
+- 常量档案: W=2.2·A^0.4 m, MIN/MAX_CHANNEL_RADIUS=0.75/500 m, WDR=20·(A/100)^0.1·(S/0.05)^0.5, 采样步长0.2px, VALLEY_RADII=2.5, CONFINEMENT_FRAC=0.72, 锁粒度4096.
+
+## v22 施工记录 (2026-12-09 19:16, 显示层 K 解耦 + Manning 指数)
+
+**症状**: K=30 深度被 ×30 (v21 深度随 K 泄漏); 平原河过深 ~4x (WDR 指数 0.5).
+**根因链**: L1274 K 乘在 radiusPixels 算法内 → radius 数组整体含 K → L1306 深度 = 2·radius·metres / WDR 吃污染宽度 → 深度 ×K; WDR_SLOPE_EXP=0.5 过陡.
+**改动**: FRN 15 处 + HP 7 处 + Config 1 处 (DRC 零改动, 纯消费者).
+- K 从 radiusPixels 物理律中摘出, 改为 stampChannelPoint 入口 displayRadius = radius × K, 只喂 footprint (水面盘 + 谷地影响带);
+  channelRadius / channelDepth 合并数组、深度律、水位求解器全部物理值 (solveWaterLevels 的 bank-hold span 也不再被 K 污染).
+- WDR_SLOPE_EXP 0.5 → 0.3 (均匀流/Manning 深度律 D ~ S^-0.3; 旧 0.5 使平原缓坡河过深约 4 倍).
+- TileKey 加 widthExaggeration 字段; 磁盘缓存头写 K (DISK_FORMAT_VERSION 3→4); diskPath 插入 k<K> 目录层——内存 / 磁盘头 / 盘路径三层 K 全部进缓存身份, 改 K 自动换缓存条目, 不再需要手动旋转 namespace.
+- ALGORITHM_VERSION 21 → 22.
+**验证**: :common:compileJava BUILD SUCCESSFUL (1m, 退出码 0). 待 max 游戏内实测.
+**施工过程**: 4 轮原子替换 (E10 过时注释两轮因缩进抄件失败, 第 3 轮起正则缩进免疫; 过程零脏文件).
