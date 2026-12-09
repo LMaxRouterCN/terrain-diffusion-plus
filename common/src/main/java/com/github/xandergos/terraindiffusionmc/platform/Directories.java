@@ -5,7 +5,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 
 /**
- * 模组内所有目录创建的统一入口, 替代直接调用 {@link Files#createDirectories(Path)}。
+ * 模组内所有目录创建的统一入口, 替代直接调用 {@link Files#createDirectories}。
  *
  * <p>存在的理由是 Windows 的目录联接(junction)。玩家可能把模型目录或缓存目录做成
  * junction, 让多个游戏实例共享同一份大文件。备忘录甲案草案记录的行为差异: JDK17 的
