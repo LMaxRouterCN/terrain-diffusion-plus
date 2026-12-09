@@ -1,7 +1,7 @@
 # 水文系统完整文档 (HYDROLOGY.md)
 
-对应代码状态: ALGORITHM_VERSION 19 (宽深比重做后的 v19), commit d6bcb5d, 2026-12-07。
-案卷(过程记录)见 RIVER-REDO.md; 本文是系统现状的完整机制文档 + 现实对照 + 缺口清单。
+对应代码状态: ALGORITHM_VERSION 22 (显示层 K 解耦后的 v22), commit a6a2c65, 2026-12-09。
+案卷(过程记录)见 RIVER-REDO.md; 本文是系统现状的完整机制文档 + 现实对照 + 缺口清单。(正文机制描述以 v19 为基; v20-v22 增量见 RIVER-REDO.md 各期施工记录, 待同步。)
 
 文件清单(common/src/main/java/.../hydrology/):
 
