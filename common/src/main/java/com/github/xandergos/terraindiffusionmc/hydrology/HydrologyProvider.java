@@ -37,7 +37,7 @@ public final class HydrologyProvider {
     private static final Logger LOG = LoggerFactory.getLogger(HydrologyProvider.class);
 
     /** Increment when generated hydrology or compact encoding becomes semantically incompatible. */
-    private static final int ALGORITHM_VERSION = 22; // [v22-display-k 2026-12-09] display K decoupled from physics: width_exaggeration moved from radiusPixels to the stamping footprint (depth no longer scales with K); WDR slope exponent 0.5->0.3 (Manning); TileKey + disk path carry K so caches switch automatically (supersedes v21-throughflow)
+    private static final int ALGORITHM_VERSION = 23; // [v23-depth-gain 2026-12-10] carve depth now scales with display K; tiles persist the carved output, so behaviour changes must bump. [v22-display-k 2026-12-09] display K decoupled from physics: width_exaggeration moved from radiusPixels to the stamping footprint (depth no longer scales with K); WDR slope exponent 0.5->0.3 (Manning); TileKey + disk path carry K so caches switch automatically (supersedes v21-throughflow)
     private static final int DISK_FORMAT_VERSION = 4; // [v22] K field added to the tile header (after tileJ)
     private static final int DISK_MAGIC = 0x54444859; // TDHY
     /** Keeps the initial explorer viewport centered on a canonical grid boundary-compatible origin. */
