@@ -175,7 +175,7 @@ PokerAgent长跑技巧(2026-11-07实证): agent框架在exec指令结束时屠�
 tag: PokerAgent, 技巧, schtasks, 构建坑
 <!-- END:040 -->
 <!-- ID:041 -->
-TD fork 测试实例: E:\MC\.minecraft\versions\TEST 1.20.1-Forge_47.4.10 (1.20.1 + Forge 47.4.10, 生产 jar 实测用实例, 2026-11-08 起用于 td 案实测八项)
+TD fork 测试实例: E:\MC\.minecraft\versions\TEST 1.20.1-Forge_47.4.10 (1.20.1 + Forge 47.4.10, 生产 jar 实测用实例, 2026-11-08 起用于 td 案实测)。关键路径: ①实例配置 = gameDir\config\terrain-diffusion-mc\terrain-diffusion-mc.properties (注意: 同名子目录里套同名文件, 不是 config 下直接放——搜两轮才找到的坑) ②磁盘缓存 = gameDir\terrain-diffusion-cache\{hydrology,coarse-drainage}\ ③mods 跑 lmaxs fork jar。gameDir 即版本文件夹本身(PCL 启动参数实锤)。
 tag: 测试环境, Minecraft
 <!-- END:041 -->
 <!-- ID:042 -->
@@ -410,6 +410,50 @@ tag: 架构决策，默认缩放，terrain-diffusion-mc
 tag: 架构决策, 河流形态
 <!-- END:092 -->
 <!-- ID:093 -->
-[2026-12-07 17:52 勘误版, 修正同日早版两处错误] 配置文件丢失案(未修复, 等max裁决): 12/05 提交 f77dbb8"配置文件三版本统一"把 terrain-diffusion-mc.properties 移到根 common/src/main/resources/, 只改了三个版本的 common/build.gradle, 漏了 gradle/conventions/multiloader-loader.gradle L12——所有加载器模块的 main resources 仍走 terrainDiffusionAddVersionOnlyCommonResources(sharedDir 是不存在的占位目录 __no_shared_common_resources__, 实际只看版本目录), 根 common 的配置文件进不了加载器的 processResources, 最终 jar 没有它。影响面(已核实接线): 1.20.1 forge + 1.21.1/1.21.11 的 fabric 和 neoforge 全部走 multiloader-loader.gradle, 即三版本全加载器产物均缺配置文件(1.21.x 产物本身未构建验证)。实证: common/build/resources/main/ 有, forge/build/resources/main/ 无; libs 里 11/14 jar 有, 12/06 22:59 / 12/07 10:45 / 12/07 17:39 三个 jar 无。f77dbb8 自述"1.20.1 跑过 processResources SHA256 一致"只验了 common 模块那一环。运行时行为(读码定案): loadDefaults() 资源为 null→走 L565 硬编码兜底(21 项 setProperty, 无 world_scale 无 river 键); loadOverrides() L623-631: 配置文件存在→仅 putAll 文件内容, 缺的键不回写(老用户永远看不到新键, 新键走各读取方法的参数回退值, 如 river.width_exaggeration 回退 1.0f); 文件不存在→writeConfig() 资源为 null 只打 stderr 不落盘, 自播种失效。⚠勘误1(推翻早版"缺配置产物从未部署"): TEST 实例在 12/07 10:45 起一直运行 20261207103852 jar(缺配置版本), 17:50 已换成 20261207173905 jar(v19 宽深比版, 同样缺配置), 旧 jar 归档 D:\temp\td-jar-backup\pre-wdr-1207-175020-lmaxs-terrain-diffusion-fork-230.1.2.0+1.20.1+forge-20261207103852.jar, MD5 校验一致。⚠勘误2(推翻早版"1.21.x 结构上应受影响"的推断语气): 本轮已核实 1.21.1/1.21.11 的 fabric+neoforge 模块 build.gradle 均 apply multiloader-loader.gradle, 与 1.20.1 forge 同一条断路。TEST 实例配置文件实况: config\terrain-diffusion-mc\terrain-diffusion-mc.properties, 12KB, 改于 11/26 03:11, 不含 world_scale.default 也不含 river.width_exaggeration——两个键都只能手动加。修法候选(未选): A) multiloader-loader.gradle L12 改 terrainDiffusionAddCommonOverlay(delegate,'main','resources'), 根修一次到位, 已读 terrainDiffusionAddOverlaySourceDir(multiloader-common.gradle L51-88)确认 overlay 语义保留: Sync 先拷共享目录并 exclude 版本目录已有同名文件, 再拷版本目录, 版本覆盖共享成立; B) properties 放回三版本目录, 复活三份漂移(f77dbb8 自述 1.21.11 曾漂移缺 3 键)。我推荐 A。
-tag: td情报，terrain-diffusion-mc, bug根因，构建坑，配置文件丢失，f77dbb8
+[2026-12-07 21:2x] 水文系统完整文档已交付: fork 根 HYDROLOGY.md (已 commit, ~23KB)。结构: 机制全景(0-12节,三层管线粗层/细层/刻蚀,产流/填洼/三道门/v19物理律/水位/湖/中心线盖章/刻蚀/跨瓦片连续性/瓦片缓存/辅件)+现实对照(13节,两根差异=地形先于河无耦合演化+无时间维度)+缺口清单(14节,按观感收益排序: 摆动牛轭湖>汛期漫滩>过境河>泥沙辫状>基流>三角洲>冰川,只列不裁决)+工程遗留(14.1)。常量数字已全部与源码比对核验(曾自查 LAKE_PUDDLE_AREA=135_000m² 与文档一致)。诚实边界: resolveFlatDrainage/runPriorityFloodFast 内部未逐行,文档只写职责。v19 物理律核心数字存档: W=2.2·A^0.4, WDR=20·(Q/100)^0.1·(S/0.05)^0.5 钳[8,120], 深=max(0.3,束窄宽/WDR)×boost≤2, 蜿蜒波长比5.75, 振幅2.4W钳0.42谷宽, 束窄0.72谷宽。水文消费端: /td-explore+区块生成走HydrologyProvider.getRegion, waterMask 8bit 是水面渲染直接来源。
+tag: terrain-diffusion-mc, td情报, 架构决策
 <!-- END:093 -->
+<!-- ID:094 -->
+[2026-12-08 00:2x] max 睡前拍板两项: ①WDR 钳位[8,120]全移除, 原话"没有必要手动设限"——v19 的 WDR(Q,S)=20*(Q/100)^0.1*(S/0.05)^0.5 去钳后自然值域敞开, ALGORITHM_VERSION 19→20 缓存失效。风险待量化回报: 反射实测表显示 0.1% 坡全场景都顶在下限 8 上, 去钳后缓坡河 WDR 自然塌向 ~1.66(S=0.1% 时 (0.02)^0.5≈0.141, 20*0.588*0.141), 40m 宽河深从钳位 5m 变 24m 级深沟——明早须用复跑实测数据让 max 复核。②HYDROLOGY.md 14节缺口开工授权"能干的都干": 牛轭湖/过境河/基流属能干, 汛期漫滩(需时间轴)/三角洲(地形反馈未讨)/冰川(前置季节轴)/泥沙辫状(深水区)不属今晚。
+tag: terrain-diffusion-mc, 河流形态, 架构决策
+<!-- END:094 -->
+<!-- ID:095 -->
+[2026-12-08 实证] 反射探针在仓库根 cwd 跑会触发配置系统自播种: 调用链 selectVisibleNetwork→HydrologyParallel→TerrainDiffusionConfig.hydrologyWorkerThreads()→配置类初始化, 在 cwd 删旧单文件 config/terrain-diffusion-mc.properties 并写出 config/terrain-diffusion-mc/ 目录(旧→新目录迁移行为)。已 git checkout 恢复+删生成物。纪律: 反射探针一律在 D:\temp 干净 cwd 跑。另: 探针 classpath 需 slf4j-api+gson(FRN clinit / 密度场→BiomeClassifier→TerrainBiomeRegistry 链)。
+tag: terrain-diffusion-mc, 坑, 探针, 反射
+<!-- END:095 -->
+<!-- ID:096 -->
+[2026-12-08 15:4x] 解析事故第三案根因实锤: 正文解释文字里出现指令标记的中文方括号原形(哪怕是讨论用) → 框架把整条消息逐行解析为指令, 真指令块报废, 回执=一串"未知指令"。铁律: 正文提及指令标记一律用英文方括号 [cmd] 或纯文字"cmd 标签"。here-string 假说证伪(第二犯静默用的是数组 join); 静默两犯(done 无输出)根因仍未定位, 与第三案(未知指令洪水)可能不同根因, 判据法(文件系统状态验证+脚本尾自验)保留为唯一防线。
+tag: PokerAgent，坑，exec指令
+<!-- END:096 -->
+<!-- ID:097 -->
+[2026-12-08] 自警: 写 PowerShell for 循环时手滑在条件闭括号后多发一个右括号 "); $i++)" 已 2 犯(L794/L261 两处), ParserError 显性拦截零损害但浪费整轮回执。发送前自查: for(...) 括号成对即接分号。能不用 for 就用管道/foreach 免疫此类。
+tag: 坑，指令格式
+<!-- END:097 -->
+<!-- ID:098 -->
+[2026-12-08] max 对 /td-explore 反馈原话: "td-explore只能固定大小一块一块看,做不到选一个大区域然后等他慢慢加载,而且界面全英文,难搞,以后优化一下吧" → 排队功能请求(非现在): ①大区域选择+渐进加载 ②界面中文化。另: terrain-diffusion-mc 配置机制——实例 properties 播种后 loadOverrides 只 putAll 不回写, 老文件键集冻结在播种日, 后续版本新增键靠代码 fallback 隐性生效(如 river.width_exaggeration, 模板 L27 有但老实例文件没有, 调它需手动加键); "加载后回写缺失键"为挂账设计决策待 max 定。
+tag: td情报，用户偏好，terrain-diffusion-mc
+<!-- END:098 -->
+<!-- ID:099 -->
+[2026-12-08] hydrology 磁盘缓存机制(调河流宽度旋钮前必读): tile 按 TileKey(seed, scale, blockLowAltitudeSources, tileI, tileJ, ALGORITHM_VERSION) 落盘 gameDir\terrain-diffusion-cache\hydrology\{namespace}\v{版本}\tile-{尺寸}-halo-{边框}\seed-{种子}\scale-{缩放}\sources-{restricted|unrestricted}\{i}_{j}.tdh。river.width_exaggeration(K)不在键内——改K后同种子新世界必命中旧tile, K零参与计算(实测坑: K=4/30全无感的根因)。上游官方失效方式=手动轮换 hydrology.disk_cache.namespace 或删缓存目录(配置模板L25-26注释); ALGORITHM_VERSION bump 则全局失效(上游改算法时用,不适合给配置旋钮用)。静态配置启动时加载一次, 游戏内改文件无效。50GiB缓存里有v16~v20各代死数据,当前只认v21。根源修法(待议): TileKey加K量化值+磁盘路径加k段。
+tag: td情报，terrain-diffusion-mc，坑，bug根因，缓存
+<!-- END:099 -->
+<!-- ID:100 -->
+[2026-12-08] K泄漏进深度根因终认(代码铁证): FluvialRiverNetwork L651 radius数组生成时吃K(L1274 widthM*=widthExaggeration乘在clamp后), channelDepths L1306从radius反推宽→L1307 depth=widthM/WDR→深度=K×物理深(实测31格=5.2m×30); L1024 radius/depth存tile→缓存绑死K=TileKey挂账根源. max拍板"K只管宽度,深度自算". 同日结案: WDR缓坡塌陷实测0.435 vs 理论0.436(094复核完); K=30+namespace轮换五环验证通过(缓存短路修法确认). 待选修复A/B(A=channelDepths除K补丁,缓存仍绑K; B=radius存物理值+K推消费端, 缓存解绑K, 需bump算法版本). 环境事实: 仓库存在≥2套漂移的陈旧源码副本(grep污染源, 改错树风险).
+tag: terrain-diffusion-mc, bug根因, 河流形态
+<!-- END:100 -->
+<!-- ID:101 -->
+[2026-12-08 修正版, 推翻旧版"零接线死骨架"判断] 等宽案+环境坑: ①resolver实际已接线——LocalTerrainProvider L1047-1053 实参 lambda 调 coarseDrainageProvider.boundaryInflow 传给 FRN.build; 等宽两候选(汇流窗口封闭+MAX帽500m咬死)全灭, 等宽案当前无解释; 末线索=CDP.computeBoundaryInflow L680 空数组早退分支是否常态触发. 教训: grep 查接线必须覆盖不带 Resolver 后缀的方法形态, 已三次漏形态误判接线状态. ②channelRadius 零外部消费者→B-full 降级, 推 A'+TileKey加K. ③repo versions\ 目录 168 个 java 旧副本=grep 污染源, 源码 grep 必须限定 common\src\main\java. ④tile 落盘格式: compactElevation(short)/waterMask(profile+load+lakeDepth打包byte)/waterSurface(short)/snow(byte), 不存 radius/depth 数组, K 经 profile 范围+waterSurface 烤进缓存. ⑤FRN 常量: W=2.2·A^0.4 m, MIN/MAX_R=0.75/500 m, WDR=20·(A/100)^0.1·(S/0.05)^0.5, 采样步长0.2px, VALLEY_RADII=2.5, CONFINEMENT_FRAC=0.72.
+tag: 河流形态，bug根因，坑
+<!-- END:101 -->
+<!-- ID:102 -->
+[2026-12-09 19:17] td fork v22 落地(commit a6a2c65, :common:compileJava 过): 显示层K解耦——river.width_exaggeration(K)从radiusPixels物理律摘出, 改在stampChannelPoint入口 displayRadius=radius×K 只喂footprint(湿盘section+谷地影响带); channelRadius/channelDepth合并数组/深度律/水位求解器(bank-hold span)全物理. 修复v21泄漏链: K乘radius→channelDepths的widthM=2·radius·metres吃污染宽度→深度×K(K=30时深度30倍). 同轮: WDR_SLOPE_EXP 0.5→0.3(Manning均匀流D~S^-0.3, 旧0.5平原缓坡河过深~4x); TileKey加widthExaggeration字段+磁盘头writeFloat(DISK_FORMAT 3→4)+diskPath插k<K>目录层=内存/盘头/盘路径三层K进缓存身份, 改K自动换缓存条目; ALGORITHM_VERSION 21→22. 待max游戏实测: 预期K=1深度不变, K=30可见宽×30深度不变, 平原河深降~4x. DRC零改动(纯消费者).
+tag: td情报，terrain-diffusion-mc，河流形态，架构决策
+<!-- END:102 -->
+<!-- ID:103 -->
+[2026-12-09 v22施工实证] exec通道字符串手术三坑: ①多行精确替换勿抄探针回执(行被Trim缩进已丢, 多行pattern拼出来永远0命中)——E10注释两轮0命中直到改正则; ②.NET正则(?m)的$在CRLF文件失配($钉在\n前, \r挡路), 行锚用[^\r\n]*代替.*$, 或$前加\r?; ③原子闭环纪律: 把附加pass挪到"全替换写盘之后"会破坏all-or-nothing(本轮E10正则在写盘后跑, 23/24落盘半成品, 幸为纯注释)——附加pass要么进同一断言事务, 要么设计成miss即skip. 稳妥件: 短唯一锚(如'缺口清单。')用plain String.Replace, 不碰正则元字符. 总纲: pattern的空白与行尾是最大隐性变量, 每处替换都count断言. 另: 新PA(2026-12-09更新)仍屠后台进程(gradle daemon被杀下轮冷启动), 回执带警告+GUI开关"任务结束销毁残留进程".
+tag: PowerShell，坑，exec指令，技巧
+<!-- END:103 -->
+<!-- ID:104 -->
+[2026-12-09] PokerAgent 后端对 replace/insert 代码块的首尾空行会剥离(疑似 Python 端 strip 处理): 代码块开头写空行想恢复文档空行会静默丢行(案: HYDROLOGY.md §9 清创, 两处各少一行, "已还原"回执与实况不符, 直到 git diff 才暴露)。正确姿势: 要补空行时把空行夹在正文行中间(旧文本=相邻两行实文, 新文本=实文/空行/实文)。另: 指令存在静默丢失现象(回执缺席但其他指令正常回, exec 与 replace 都遇到过, 同轮 1/3 丢失率), 同内容重发是幂等安全的; 行号模式(-l)在队列滞留+文件漂移叠加时会打偏, 跨轮修复优先内容匹配(默认第一个命中=文档靠前位置, 天然瞄准孤儿); 回执缺席≠未执行, 必须用 read 或 git diff 复核后才能下结论。
+tag: PokerAgent, 坑, 技巧
+<!-- END:104 -->
