@@ -658,8 +658,17 @@ public final class FluvialRiverNetwork {
         long t2 = System.nanoTime();
         // [river-redo] single source of truth for channel depth: computed once from the confined
         // radius, discharge, slope and confinement boost; solver and carver both consume it.
-        float[] depth = channelDepths(surface, downstream, accumulation, channelCells, shape.radius,
+        // [v25-slope-source 2026-12-10] depth slope reads the smoothed surface now, matching the
+        // two-surface structure solveWaterLevels already uses: the filled face is flat inside
+        // valleys, so its downstream difference pinned the slope floor (5e-5) and over-deepened
+        // lowland rivers. Widths, meanders and valley scans already ran on valleyReference; this
+        // was the last geometry consumer reading the filled face.
+        // [长期记忆: 111] 宽深比案:填洼面坡度贴地板是超深根因,详见案卷
+        float[] depth = channelDepths(valleyReference, downstream, accumulation, channelCells, shape.radius,
                 shape.depthBoost, width, pixelSizeM);
+        // [v25-calibration 2026-12-10] depth-chain stats for field calibration (logChannelCalibration).
+        logChannelCalibration(j0, i0, channelCells, accumulation, valleyReference, downstream,
+                shape.radius, shape.depthBoost, depth, width, pixelSizeM);
         float[] level = solveWaterLevels(surface, valleyReference, downstream, flood.order, flood.orderSize,
                 visible, lake, channelCells, shape, depth, height, width, pixelSizeM);
         long t3 = System.nanoTime();
@@ -1320,6 +1329,52 @@ public final class FluvialRiverNetwork {
             depth[idx] = centreDepthM;
         });
         return depth;
+    }
+
+    /**
+     * [v25-calibration 2026-12-10] One INFO line per window: min / median / max over all channel cells
+     * of the depth chain - flow (accumulation km2), slope (read from the smoothed surface, same
+     * source channelDepths uses since v25), width-depth ratio, confined radius in metres,
+     * confinement boost and final depth. Field calibration data: screenshot a river in-game,
+     * match it against these numbers, then retune WDR_BASE / WDR_SLOPE_REF / WDR_SLOPE_EXP once
+     * against real terrain instead of guessing.
+     */
+    private static void logChannelCalibration(int j0, int i0, int[] channelCells, float[] accumulation,
+            float[] reference, int[] downstream, float[] radius, float[] boost, float[] depth,
+            int width, float pixelSizeM) {
+        int count = channelCells.length;
+        if (count == 0) return;
+        float metres = Math.max(1.0f, pixelSizeM);
+        float[] flows = new float[count];
+        float[] slopes = new float[count];
+        float[] ratios = new float[count];
+        float[] radii = new float[count];
+        float[] boosts = new float[count];
+        float[] depths = new float[count];
+        for (int position = 0; position < count; position++) {
+            int idx = channelCells[position];
+            flows[position] = accumulation[idx];
+            slopes[position] = channelSlope(reference, idx, downstream[idx], width, pixelSizeM);
+            ratios[position] = widthDepthRatio(flows[position], slopes[position]);
+            radii[position] = radius[idx] * metres; // cells -> metres, matching channelDepths widthM
+            boosts[position] = boost[idx];
+            depths[position] = depth[idx];
+        }
+        Arrays.sort(flows);
+        Arrays.sort(slopes);
+        Arrays.sort(ratios);
+        Arrays.sort(radii);
+        Arrays.sort(boosts);
+        Arrays.sort(depths);
+        LOG.info("FluvialRiverNetwork.calibration ({}, {}) cells={} flowKm2[min/med/max]={} slopeM={}"
+                        + " wdr={} radiusM={} boost={} depthM={}",
+                j0, i0, count, fmt3(flows), fmt3(slopes), fmt3(ratios), fmt3(radii), fmt3(boosts), fmt3(depths));
+    }
+
+    /** [v25-calibration] "min/med/max" of a pre-sorted array, three significant digits each. */
+    private static String fmt3(float[] sorted) {
+        return String.format(java.util.Locale.ROOT, "%.3g/%.3g/%.3g",
+                sorted[0], sorted[sorted.length / 2], sorted[sorted.length - 1]);
     }
     private static float channelSlope(float[] surface, int idx, int down, int width, float pixelSizeM) {
         if (surface == null || idx < 0 || down < 0) return 0.001f;
