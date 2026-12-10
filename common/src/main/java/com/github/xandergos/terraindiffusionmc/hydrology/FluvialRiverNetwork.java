@@ -654,7 +654,7 @@ public final class FluvialRiverNetwork {
         });
         long t1 = System.nanoTime();
         ReachShape shape = shapeReaches(seed, i0, j0, valleyReference, downstream, accumulation, visible,
-                channelCells, radius, height, width, pixelSizeM);
+                channelCells, radius, widthExaggeration, height, width, pixelSizeM);
         long t2 = System.nanoTime();
         // [river-redo] single source of truth for channel depth: computed once from the confined
         // radius, discharge, slope and confinement boost; solver and carver both consume it.
@@ -728,7 +728,7 @@ public final class FluvialRiverNetwork {
      */
     private static ReachShape shapeReaches(long seed, int i0, int j0, float[] reference, int[] downstream,
                                            float[] accumulation, boolean[] visible, int[] channelCells,
-                                           float[] radius, int height, int width, float pixelSizeM) {
+                                           float[] radius, float widthExaggeration, int height, int width, float pixelSizeM) {
         int n = height * width;
         int count = channelCells.length;
         float metres = Math.max(1.0f, pixelSizeM);
@@ -838,7 +838,12 @@ public final class FluvialRiverNetwork {
             boost[idx] = Math.min(MAX_CONFINEMENT_DEPTH_BOOST, (float) Math.sqrt(wanted / Math.max(used, 1e-3f)));
 
             float widthM = 2.0f * used * metres;
-            float amplitudeM = Math.max(MEANDER_MIN_AMPLITUDE_M, MEANDER_AMPLITUDE_WIDTHS * widthM);
+            // [v26-meander-k 2026-12-11] the amplitude stretches with K the way the stamped width does:
+            // meandering is display geometry. Without the stretch the wavelength-to-width ratio collapses
+            // (449 m of wavelength against a K-magnified bank: 1.6 widths -> dense small-angle wriggle,
+            // scalloped bracket banks). The valley cap below stays in pixel terms, so at K > 1 it reads as
+            // a display-domain ceiling: the stretched belt may not outgrow the real valley. K=1: identity.
+            float amplitudeM = Math.max(MEANDER_MIN_AMPLITUDE_M, MEANDER_AMPLITUDE_WIDTHS * widthM) * widthExaggeration;
             amplitudeM = Math.min(amplitudeM, MEANDER_SPACE_FRACTION * floorPx[position] * metres);
             float offsetPx = 0.0f;
             if (amplitudeM > 0.5f * metres) {
