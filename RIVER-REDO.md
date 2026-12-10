@@ -391,3 +391,11 @@ PowerShell 编码坑已入 [长期记忆: 110]。
 构建五折全因网络(代码零错): ①SNAPSHOT 插件解析撞 DNS 间歇抽风(战1/战2) ②--offline 不穿 Exec 子进程 — buildForgeWindows 另起 gradlew 跑 :forge:build, 外层旗只管外层(战3) ③mcp_config zip 由 NeoForm Runtime 抓取不进 Gradle 缓存体系, 版本号变更唤醒 createMinecraftArtifacts 重跑联网 HEAD 撞抽风窗(战3/4)。解法 = DNS 预热趁热窗重触发(战5 绿), mcp_config 入缓存后该路径免疫(坑全档记忆 112)。
 
 部署: TEST 实例 mods 230.1.4.0(20261210213940); 旧 230.1.3.0 锚 .bak-v24KgSplit。v25 无新配置键, 实例 config 零改动(深度键 G=5 沿用 v24)。实测归 max: 老存档低地河深应回落, 日志行 FluvialRiverNetwork.calibration 对账。
+
+## v25 实测判读 + boost 死信号判决 (2026-12-10)
+
+56 窗口校准行判读: slopeM med 0.006-0.08 (真坡生效坐实, 修复前贴 5e-5 地板), wdr med 7-15 (自然区间, 修复前病态 0.45), depthM max 0.7-5.3m 集中大河。低地河深回落, v25 修复生效。
+
+boost 恒 1.00 判决: 非 bug, 触发域未达。触发条件 = wanted > allowed (河半径被谷宽墙砍, 砍掉部分按 sqrt(wanted/used) 折返深度, 帽 2x)。证据链: 本种子最大流域 87.6 km2, radiusM max 5-7m (物理全宽 10-14m), 谷底 (VALLEY_FLOOR_RISE_M=18m 平地) 随便几十米宽, 小河永远塞得进谷; 触发需万 km2 级大河撞陡窄谷 (11-08 案卷 "泰晤士级 wanted 60px"), 差两个数量级。代码健康: L835 river-redo 注释明示单位语义, L838 算式接线正确。本案不修。
+
+观察项 (不动): depthM med 大量贴 0.300 地板 (小流域物理深 < 0.3m 被地板顶起, max 实测未报异常); radiusM min 恒 0.750 = MIN_CHANNEL_RADIUS_M 设计地板。WDR 三常数重标定降级: 真坡下现行常数产出 wdr med 7-15 已在自然区间, 重标定必要性存疑。

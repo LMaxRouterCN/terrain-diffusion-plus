@@ -261,7 +261,7 @@ fork（derekvawdrey）已交付：河流/湖泊、雪深分层、y 路由地下�
 - [x] 定罪: 全仓零 biome tag (唯一 tag = world_preset/normal.json), TD 群系不进 #minecraft:is_overworld -> is_overworld 过滤型矿石在 TD 群系断供 (备忘录槽点实锤, 记忆 070)
 - [x] 修复: 落盘 data/minecraft/tags/worldgen/biome/is_overworld.json, 113 条 = 原版 53 (实锤提取自 mcp_config client.jar) + TD 新增 60 (biome_catalog 滤 canGenerateOverworld=true 后与原版差集)
 - [x] 首版失误修正: 全量 124 混入 NETHER x5/END x5/VOID x1; mod datapack 全世界加载 (不只 TD 世界), nether 群系错进 tag 会让过滤型矿石往原版地狱灌; canGenerateOverworld 与 kind 分布完全对齐 = 作者权威字段
-- [ ] 部署: 随下次 jar 重构建进产物, 不需新世界
+- [x] 部署验尸闭环 (2026-12-10): 230.1.4.0 jar (20261210213940) 内 tag 113 条全数命中 (minecraft 54 + biomesoplenty 59), 与 git 源 byte 一致; 早前 "54 条" 计数系只数 minecraft: 前缀的维度错误, 自纠
 - [ ] BOP 交互备案: replace:false 合并语义若为跨包 union (待验证) 则与 BOP 同名 tag 无冲突, 若整文件覆盖则 catalog 外 BOP 群系掉 tag; 第 8 项实测一并验
 - [ ] 1.21.1/1.21.11 同病移植 (1.21.2+ 有 tag 追加语法, 届时增量式更干净)
 
