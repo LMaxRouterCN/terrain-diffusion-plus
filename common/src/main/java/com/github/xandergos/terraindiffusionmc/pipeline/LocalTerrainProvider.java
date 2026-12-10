@@ -1065,7 +1065,7 @@ public final class LocalTerrainProvider {
         long tRiverBuild = System.nanoTime();
         DetailedRiverCarver.CarvedTerrain carved = DetailedRiverCarver.carve(
                 elevation, topology, analysisHeight, analysisWidth, pixelSizeM,
-                TerrainDiffusionConfig.riverWidthExaggeration()); // [v23-display-depth] 深度增益对齐盖章足迹的 K
+                TerrainDiffusionConfig.riverDepthExaggeration()); // [v24-depth-split] 深度增益 G 独立于宽度 K
         long tCarve = System.nanoTime();
         float[] coreElevation = carved.cropAdjustedElevation(
                 halo, halo, coreSize, coreSize, analysisWidth);

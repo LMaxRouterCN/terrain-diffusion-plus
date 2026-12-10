@@ -37,8 +37,8 @@ public final class HydrologyProvider {
     private static final Logger LOG = LoggerFactory.getLogger(HydrologyProvider.class);
 
     /** Increment when generated hydrology or compact encoding becomes semantically incompatible. */
-    private static final int ALGORITHM_VERSION = 23; // [v23-depth-gain 2026-12-10] carve depth now scales with display K; tiles persist the carved output, so behaviour changes must bump. [v22-display-k 2026-12-09] display K decoupled from physics: width_exaggeration moved from radiusPixels to the stamping footprint (depth no longer scales with K); WDR slope exponent 0.5->0.3 (Manning); TileKey + disk path carry K so caches switch automatically (supersedes v21-throughflow)
-    private static final int DISK_FORMAT_VERSION = 4; // [v22] K field added to the tile header (after tileJ)
+    private static final int ALGORITHM_VERSION = 24; // [v24-depth-split 2026-12-10] K/G split: depth now scales with river.depth_exaggeration G (independent of width K); TileKey/disk header/disk path carry G too. [v23-depth-gain 2026-12-10] carve depth scaled with display K (superseded by v24 split). [v22-display-k 2026-12-09] display K decoupled from physics: width_exaggeration moved from radiusPixels to the stamping footprint; WDR slope exponent 0.5->0.3 (Manning); TileKey + disk path carry K so caches switch automatically (supersedes v21-throughflow)
+    private static final int DISK_FORMAT_VERSION = 5; // [v24] G field added to the tile header (after widthExaggeration); [v22] K field added (after tileJ)
     private static final int DISK_MAGIC = 0x54444859; // TDHY
     /** Keeps the initial explorer viewport centered on a canonical grid boundary-compatible origin. */
     public static final int GRID_ORIGIN = -512;
@@ -56,7 +56,7 @@ public final class HydrologyProvider {
         HydrologyTile generate(int coreI0, int coreJ0, int coreSize, int halo, int scale, boolean blockLowAltitudeSources);
     }
 
-    private record TileKey(long seed, int scale, boolean blockLowAltitudeSources, int tileI, int tileJ, int algorithmVersion, float widthExaggeration) {} // [v22] K is part of the cache identity
+    private record TileKey(long seed, int scale, boolean blockLowAltitudeSources, int tileI, int tileJ, int algorithmVersion, float widthExaggeration, float depthExaggeration) {} // [v22] K + [v24] G are part of the cache identity
 
     private final TileGenerator generator;
     private final int tileSize;
@@ -240,14 +240,14 @@ public final class HydrologyProvider {
     /** Memory-cache probe only: never generates and never touches the disk cache. */
     private HydrologyTile residentTile(long seed, int scale, boolean blockLowAltitudeSources,
                                        int tileI, int tileJ) {
-        TileKey key = new TileKey(seed, scale, blockLowAltitudeSources, tileI, tileJ, ALGORITHM_VERSION, TerrainDiffusionConfig.riverWidthExaggeration()); // [v22] K in the key
+        TileKey key = new TileKey(seed, scale, blockLowAltitudeSources, tileI, tileJ, ALGORITHM_VERSION, TerrainDiffusionConfig.riverWidthExaggeration(), TerrainDiffusionConfig.riverDepthExaggeration()); // [v22] K + [v24] G in the key
         synchronized (this) {
             return cache.get(key);
         }
     }
 
     private HydrologyTile getTile(long seed, int scale, boolean blockLowAltitudeSources, int tileI, int tileJ) {
-        TileKey key = new TileKey(seed, scale, blockLowAltitudeSources, tileI, tileJ, ALGORITHM_VERSION, TerrainDiffusionConfig.riverWidthExaggeration()); // [v22] K in the key
+        TileKey key = new TileKey(seed, scale, blockLowAltitudeSources, tileI, tileJ, ALGORITHM_VERSION, TerrainDiffusionConfig.riverWidthExaggeration(), TerrainDiffusionConfig.riverDepthExaggeration()); // [v22] K + [v24] G in the key
         synchronized (this) {
             HydrologyTile cached = cache.get(key);
             if (cached != null) {
@@ -381,7 +381,8 @@ public final class HydrologyProvider {
             if (in.readLong() != key.seed) throw new IOException("seed mismatch");
             if (in.readInt() != key.scale || in.readBoolean() != key.blockLowAltitudeSources
                     || in.readInt() != key.tileI || in.readInt() != key.tileJ
-                    || in.readFloat() != key.widthExaggeration) { // [v22] K: cache identity part
+                    || in.readFloat() != key.widthExaggeration
+                    || in.readFloat() != key.depthExaggeration) { // [v22] K + [v24] G: cache identity parts
                 throw new IOException("tile key mismatch");
             }
             int originI = in.readInt();
@@ -437,6 +438,7 @@ public final class HydrologyProvider {
                     out.writeInt(key.tileI);
                     out.writeInt(key.tileJ);
                     out.writeFloat(key.widthExaggeration); // [v22] K: cache identity part
+                    out.writeFloat(key.depthExaggeration); // [v24] G: cache identity part
                     out.writeInt(tile.originI);
                     out.writeInt(tile.originJ);
                     out.writeInt(tileSize);
@@ -471,6 +473,7 @@ public final class HydrologyProvider {
                 .resolve("scale-" + key.scale)
                 .resolve(key.blockLowAltitudeSources ? "sources-min-775m" : "sources-unrestricted")
                 .resolve("k" + key.widthExaggeration) // [v22] K part of the on-disk cache identity
+                .resolve("g" + key.depthExaggeration) // [v24] G part of the on-disk cache identity
                 .resolve(key.tileI + "_" + key.tileJ + ".tdh");
     }
 

@@ -27,15 +27,16 @@ public final class DetailedRiverCarver {
     private DetailedRiverCarver() {}
 
     /**
-     * [v23-display-depth 2026-12-10] Carves channel and lake beds into the detailed elevation.
-     * {@code displayGain} is the display-side depth gain (= river.width_exaggeration K): the stamped
-     * footprint is K-widened in FluvialRiverNetwork, so the carved bed is K-deepened here and the
-     * visual cross-section keeps the physical width-to-depth ratio. Physics (channelDepth,
-     * waterSurface, the level solver) stays K-free per the v22 decoupling.
-     * {@code displayGain} = 1.0f is bit-identical to the previous behaviour.
+     * [v24-depth-split 2026-12-10] Carves channel and lake beds into the detailed elevation.
+     * {@code depthGain} is the display-side depth gain (= river.depth_exaggeration G): the stamped
+     * footprint is K-widened in FluvialRiverNetwork, and the carved bed is G-deepened here.
+     * Width and depth gains are now fully independent knobs (K=width, G=depth) per the v24
+     * split [长期记忆: 108]. Physics (channelDepth, waterSurface, the level solver) stays
+     * gain-free per the v22 decoupling.
+     * {@code depthGain} = 1.0f is bit-identical to the previous behaviour.
      */
     public static CarvedTerrain carve(float[] detailedElevation, FluvialRiverNetwork.RiverTopology topology,
-                                      int height, int width, float metresPerBlock, float displayGain) {
+                                      int height, int width, float metresPerBlock, float depthGain) {
         int n = Math.multiplyExact(height, width);
         float scale = WorldPipelineModelConfig.nativeResolution() / metresPerBlock; // [长期记忆: 079] 刻蚀深度按格量换算乘子(s1=1.0f 位级不变)
         if (detailedElevation.length != n || topology.channelProfile().length != n) {
@@ -73,21 +74,21 @@ public final class DetailedRiverCarver {
                 float roundedProfile = smoothUnit(smoothUnit(profile));
                 // [river-redo] continuous cross-section: depth tapers as profile^BANK_EXPO toward
                 // the shoreline, so the bank wades in instead of the old two-step edge wall.
-                // [v23-display-depth 2026-12-10] the stamped footprint is K-widened in
-                // FluvialRiverNetwork, so the carved bed is K-deepened here: the visual
-                // cross-section keeps the physical width-to-depth ratio while channelDepth,
-                // waterSurface and the level solver all stay K-free (v22 decoupling intact).
-                depthBlocks = centreDepthM * displayGain
+                // [v24-depth-split 2026-12-10] the stamped footprint is K-widened in
+                // FluvialRiverNetwork, and the carved bed is G-deepened here: width and
+                // depth gains are independent knobs [长期记忆: 108] while channelDepth,
+                // waterSurface and the level solver all stay gain-free (v22 decoupling intact).
+                depthBlocks = centreDepthM * depthGain
                         * (float) Math.pow(roundedProfile, BANK_EXPO) / metresPerBlock;
 
                 // A curved footprint may touch a high side-slope. Limit local excavation there
                 // instead of cutting a trench merely to force the full nominal width through.
-                // [v23-display-depth] the cap rides the same display gain as the depth it
+                // [v24-depth-split] the cap rides the same depth gain (G) as the depth it
                 // bounds, keeping the anti-trench margin in the display domain; lakes carry no
                 // gain in their depth chain, so their cap stays gain-free.
                 float maximumCutBlocks = (1.0f + 1.5f * (float) Math.sqrt(load)
                         + 3.5f * roundedProfile) * (1.0f - 0.35f * steepness) * scale
-                        * displayGain; // [长期记忆: 079] 刻深上限同乘
+                        * depthGain; // [长期记忆: 079] 刻深上限同乘 [v24] G 接替 K
                 float target = surface - depthBlocks * metresPerBlock;
                 bedTarget[idx] = Math.max(target,
                         detailedElevation[idx] - maximumCutBlocks * metresPerBlock);

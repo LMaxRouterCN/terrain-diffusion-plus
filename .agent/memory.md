@@ -461,3 +461,30 @@ tag: PokerAgent, 坑, 技巧
 [2026-12-10] v22"60格宽大河恒1格深"结案(代码逐步验毕): 非接线bug, 是v22显示层K解耦的未预见后果——K单轴放大(宽×K深×1), 物理深度在方块分辨率是亚格值→量化恒1格. 闭合算式: 视觉中心深(格)=(视觉宽-1)/(K·WDR); 米/格在生成端×metres与刻蚀端/metresPerBlock严格约掉, 缩放档s只经r影响深度. 算例(K=30,s=2,A≈680km²): 视觉宽61格, 物理宽30m, 物理深4.1m→0.27格. 视觉宽深比=K×WDR≈220=薄饼. 湖有079格帽补偿, 河深度显示端零补偿=不对称指纹. 时间线: v18全1格小溪→v21泄漏期31格峡谷(视觉反而成比例但物理污染)→v22杀泄漏薄饼显形. 修法选项已入RIVER-REDO.md待max拍板: 推荐A(G≡K两轴对称增益, 刻蚀消费端注入, 视觉横截面=物理等比放大, 61宽×8.1深), B(K^β), C(地板), D(现状). 实现前须读solveWaterLevels消费depth方式定注入点; 刻蚀上限6·scale格需核对(s=1时6<8.1截平). 实例K推断30/缩放档推断2, 均待max亲口确认.
 tag: terrain-diffusion-mc, 河流形态, bug根因, 架构决策
 <!-- END:105 -->
+<!-- ID:106 -->
+v23 落地+反案结案 2026-12-10: 刻蚀深度对齐显示增益。根因(v22病灶): v22 只乘盖章 displayRadius 宽度, 深度走纯物理链, K=30 时大河 60 宽×1 深(180:1 vs 物理 5~9:1 薄饼)。v23 修法: DetailedRiverCarver.carve() 加 displayGain(≡K=river_width_exaggeration), 床深 depthBlocks 与刻蚀上限同乘 G [079]; LocalTerrainProvider 传 riverWidthExaggeration(); 湖深链无 K 不动。commit b7fb023(代码4文件) + d849649(文档) + a57fc06(javadoc) + 468724d(bump 22→23, 缓存反案: 盘tile存carve后成品五件套, v23未bump曾致同种子逐tile命中v22旧货, 代码级实锤后bump)。
+[2026-12-10 02:5x v23实测二轮-摆钟终判+双键方案待拍板] max 实测: 十症状全回归(原文复制, 坐标系旧文案), 定性"太深>修>太浅>修>太深, 和最开始一模一样"。tile 反演(见反演配方记忆)实锤: 今晚 seed 1126494689799406009, 横剖面 水面337/床291=深46格, 湿区30格(真宽~20) → 深宽倒挂槽谷, 比 v21 的 31 还深。四代摆: v18 ×1×1小溪/v21 ×30×30泄漏沟/v22 ×30×1薄饼/v23 ×30×30亲手沟; 根=单K喂两个量纲(宽需×30, 深需×5~8)。终局方案(待max拍板): 拆双键 river.width_exaggeration(K=30不动) + 新 river.depth_exaggeration(G); 他那条河物理深1.5m → G5→7.7格/G8→12格, 7-13带=G5-8; 石柱/隔板/垂直壁/岸台族=固定平滑pass对46格失效, 深度落带后自愈; 残余独立票: 源头圆润/等宽(旧悬案)/区块截断/河湖断层(湖无G), G落地重测再立案。缓存身份: TileKey+盘头+盘路径三层加G(照v22给K的作业), DISK_FORMAT 4→5, ALGORITHM_VERSION 23→24, 调G自动换缓存。三决策已呈max: ①G模板默认 1.0(我倾向,上游纯净) vs 5.0 ②loadOverrides 缺键回填自播种(L276挂账转正, 强烈建议做) ③go。报级简单/舒服干, b7fb023同量级。部署现状: TEST 现役 jar=20261210022512(468724d), 未bump版=.bak-wdrv23nb, 死重k30\v21 3.32GB+v22 3.93GB+v23 234MB(7文件, 毒tile) 待实测通过后决删。commit链4个未push。
+tag: td情报, terrain-diffusion-mc, 河流形态, 架构决策
+<!-- END:106 -->
+<!-- ID:107 -->
+2026-12-10 hydrology 磁盘 tile 二进制布局+反演配方 (v23 实读验证):
+路径: terrain-diffusion-cache\hydrology\<ns>\v<N>\tile-<size>-halo-<halo>\<tileI>_<tileJ>.tdh
+坐标语义: tile 是"格=1方块"分辨率成品盘(刻蚀后), origin=-512+tileIdx×2048, 2048×2048方块, halo=128; 头里 scale 字段=分析缩放级别(非格尺寸), 实例=6.
+头 57B (全大端): magic int(TDHY) / fmt int / ver int / seed long / scale int / blockLowAltitude bool / tileI int / tileJ int / K float / originI int / originJ int / size int / halo int / n int.
+体 8B/格×n: elev short[n] → biomes short[n] → waterMask byte[n] (profile+load打包非布尔) → waterSurface short[n] (NaN=-32768) → snowLayers byte[n]. 校验: 文件长=57+8n.
+读法: PowerShell BinaryReader 手动 Reverse+BitConverter; 单值 Seek 按偏移读 (elev@57, mask@57+4n, surf@57+5n); 一次 5M 循环的性能坑避开了.
+样例数据 (seed 1126494689799406009, tile -2_3, 2026-12-10 02:33): 横剖面 j=5915: 陆地340/水面337/床底291 → 深46格, 湿区跨30格(斜切, 真宽~20) = v23 槽型峡谷实锤.
+tag: td情报, terrain-diffusion-mc, 缓存, 反演, 字节码
+<!-- END:107 -->
+<!-- ID:108 -->
+2026-12-10 03:2x 拍板: max 旋钮家族愿景(世界气候纪元控制面板) + scope A。家族 = 显示层 river.width_exaggeration K(宽, 已有) + river.depth_exaggeration G(深, 新) + 源头层有效降水/径流乘数(管量级/河网密度/湖, 接入点未定, 累积量生成链藏 CoarseDrainageProvider 待挖, 降水目前只见 BiomeCandidateFilterCalculator 群系侧通道) + 纪元层全局温度/海拔乘数(冰河期/大洪水世界)。max 原话: "本来也不是要他一定这么宽一定这么深,反正别的不用管"; "想了一下,这个好像没法计算出来,只能搞配置值"。决策: scope A=本轮只落 K+G, 源头/纪元后续轮点亮; G 模板默认 1.0, max 实例写 5.0(他河物理深1.5m→7.7格); loadOverrides 缺键回填=做(挂账 L276 转正, 手术式尾部追加不动用户已有内容); 占位死键=不做(我反悔: 死旋钮隐性错误源+回填落地后无意义), 路线图记 RIVER-REDO.md。v24 施工要点: DRC displayGain→depthGain(床深+切深帽同乘G), LTP 传 riverDepthExaggeration(), 缓存身份三层(TileKey/盘头/盘路径)加G 照 v22 给 K 的作业, DISK_FORMAT 4→5, ALGORITHM_VERSION 23→24, 模板+Config 加键, gradle 版本 bump。max 授权全管线(写码→构建→部署→commit), 测试轮归 max。关键风险位: G 不进缓存身份=换G不轮缓存的静默毒数据(同 v23 未 bump 病)。
+tag: td情报, 河流形态, 架构决策
+<!-- END:108 -->
+<!-- ID:109 -->
+2026-12-10 实证: PokerAgent exec 通道里 PowerShell 多行 here-string(@'...'@)的行间换行是 LF, 而 Windows 仓库文件普遍 CRLF, [IO.File]::ReadAllText + Contains() 多行匹配逐字符比对必 FAIL; 同一脚本内单行匹配全 OK, 多行块全灭, 规律即诊断信号。修法: Edit 函数换行自适应——先探测文本含 "`r`n" 决定目标风格, 把 old/new 先 .Replace("`r`n","`n") 抹平再 .Replace("`n", 目标风格) 重组, 加"已应用则 SKIP"幂等保护。反向坑: 写入文件的多行新块以 LF 注入 CRLF 文件形成混合换行(功能无碍但污染), 收尾对混合文件统一 .Replace("`r`n","`n").Replace("`n","`r`n") 归一。v22 时代的"缩进抄件翻车"同族教训的另一面: 原子替换前取全宽精确行 + 现在再加换行自适应, 两者齐备才能闭眼写多行替换。
+tag: 坑, PokerAgent, exec指令, 技巧
+<!-- END:109 -->
+<!-- ID:110 -->
+2026-12-10 实证: PowerShell [IO.File]::WriteAllText 传 [Text.Encoding]::UTF8 会在文件头注入 UTF-8 BOM(EF BB BF)——.NET 的 UTF8 静态属性带 BOM 前导, WriteAllText 会如实写出; 该编码对象用于 ReadAllText 无害(读取时剥), 用于 WriteAllText 有毒(写入时加)。Java 编译器把文件头 BOM 当"非法字符 \ufeff"报 10 错。修法: 写文件统一用 New-Object System.Text.UTF8Encoding($false) (无 BOM 构造), 或写后检查 ReadAllBytes 前 3 字节手动剥。[检测侧补坑] ReadAllText 静默消费 BOM 会导致 $t[0] -eq [char]0xFEFF 检测永远 false——文本级检测 BOM 不可靠, 必须 ReadAllBytes 字节级检测 (前 3 字节 EF BB BF) + WriteAllBytes 跳 3 字节写回, 绕过文本编码歧义。与记忆109(换行符自适应)同族: exec 通道改文件两大隐形坑——换行风格 + BOM 前导, 两者都根治于"读写全用字节, 不走文本编码层"。
+tag: 坑, PowerShell, 构建坑, 技巧
+<!-- END:110 -->

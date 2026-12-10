@@ -67,6 +67,8 @@ public final class TerrainDiffusionConfig {
     private static final int DEFAULT_WORLD_SCALE = 2;
     /** [river-redo] Fallback for {@code river.width_exaggeration}: 1.0 leaves the physical width law untouched. */
     private static final float DEFAULT_RIVER_WIDTH_EXAGGERATION = 1.0f;
+    /** [v24] Fallback for {@code river.depth_exaggeration}: 1.0 leaves the physical depth law untouched. */
+    private static final float DEFAULT_RIVER_DEPTH_EXAGGERATION = 1.0f;
 
     static {
         loadDefaults();
@@ -551,6 +553,19 @@ public final class TerrainDiffusionConfig {
     public static float riverWidthExaggeration() {
         return readFloatInRange("river.width_exaggeration", DEFAULT_RIVER_WIDTH_EXAGGERATION, 0.1f, 100.0f);
     }
+
+    /**
+     * [v24] Configured channel depth exaggeration ({@code river.depth_exaggeration}),
+     * 0.1..100. A pure display gain: since v24 it scales only the carved bed depth and the
+     * anti-trench cap. Width stays under {@code river.width_exaggeration} (K) - the two knobs
+     * are now fully independent. Physics (channelDepth, waterSurface, the level solver) stays
+     * G-free per the v22 decoupling.
+     * [v24] Cache-friendly: G is part of the hydrology tile cache key (memory + disk path),
+     * so changing it regenerates under a new cache entry - no manual namespace rotation needed.
+     */
+    public static float riverDepthExaggeration() {
+        return readFloatInRange("river.depth_exaggeration", DEFAULT_RIVER_DEPTH_EXAGGERATION, 0.1f, 100.0f);
+    }
     private static void loadDefaults() {
         boolean loadedFromResource = false;
         try (InputStream in = TerrainDiffusionConfig.class.getResourceAsStream(RESOURCE_PATH)) {
@@ -626,11 +641,71 @@ public final class TerrainDiffusionConfig {
                     overrides.load(in);
                     PROPERTIES.putAll(overrides);
                 }
+                // [v24-config-backfill] Append missing keys to the file so users can
+                // discover new knobs added after their config was seeded [长期记忆: 108]
+                backfillMissingKeys(configPath);
             } else {
                 writeConfig(configPath);
             }
         } catch (IOException e) {
             System.err.println("Failed to read config file: " + e.getMessage());
+        }
+    }
+
+    /**
+     * [v24-config-backfill] Appends template keys that the user's config file is missing,
+     * preserving their surrounding comment blocks. User-edited content is never touched;
+     * only the missing blocks are appended to the file's tail [长期记忆: 108].
+     */
+    private static void backfillMissingKeys(Path configPath) {
+        try {
+            // Load the template's lines and the user's existing key set
+            java.util.List<String> templateLines = new java.util.ArrayList<>();
+            try (InputStream in = TerrainDiffusionConfig.class.getResourceAsStream(RESOURCE_PATH);
+                 java.io.BufferedReader reader = new java.io.BufferedReader(
+                         new java.io.InputStreamReader(in, java.nio.charset.StandardCharsets.UTF_8))) {
+                String line;
+                while ((line = reader.readLine()) != null) templateLines.add(line);
+            }
+            java.util.Set<String> existingKeys = new java.util.HashSet<>();
+            try (InputStream in = Files.newInputStream(configPath)) {
+                Properties existing = new Properties();
+                existing.load(in);
+                existingKeys.addAll(existing.stringPropertyNames());
+            }
+            // Walk the template, grouping comment lines and key lines into blocks
+            java.util.List<String> toAppend = new java.util.ArrayList<>();
+            java.util.List<String> pending = new java.util.ArrayList<>();
+            for (String line : templateLines) {
+                String trimmed = line.trim();
+                if (trimmed.startsWith("#") || trimmed.isEmpty()) {
+                    pending.add(line);
+                } else if (trimmed.contains("=")) {
+                    String key = trimmed.substring(0, trimmed.indexOf('=')).trim();
+                    if (!existingKeys.contains(key)) {
+                        toAppend.addAll(pending);
+                        toAppend.add(line);
+                    }
+                    pending.clear();
+                } else {
+                    pending.add(line);
+                }
+            }
+            if (!toAppend.isEmpty()) {
+                // Append a separator and the missing blocks to the file's tail
+                java.util.List<String> output = new java.util.ArrayList<>();
+                output.add("");
+                output.add("# === Keys added after this file was seeded (config backfill) ===");
+                output.addAll(toAppend);
+                Files.write(configPath, (String.join(System.lineSeparator(), output) + System.lineSeparator())
+                        .getBytes(java.nio.charset.StandardCharsets.UTF_8),
+                        java.nio.file.StandardOpenOption.APPEND);
+                System.out.println("[terrain-diffusion] Config backfill: appended "
+                        + toAppend.stream().filter(l -> l.contains("=") && !l.trim().startsWith("#")).count()
+                        + " new key(s) to " + configPath);
+            }
+        } catch (Exception e) {
+            System.err.println("Config backfill failed (non-fatal): " + e.getMessage());
         }
     }
 

@@ -46,7 +46,7 @@ public class HydrologyBenchmark {
         FluvialRiverNetwork.RiverTopology topology = FluvialRiverNetwork.build(
                 seed, 0, 0, elevation, null, size, size, pixelSizeM, false, 0f);
         long t1 = System.nanoTime();
-        DetailedRiverCarver.carve(elevation, topology, size, size, pixelSizeM, 1.0f); // [v23-display-depth] displayGain=1 保持基准行为
+        DetailedRiverCarver.carve(elevation, topology, size, size, pixelSizeM, 1.0f); // [v24-depth-split] depthGain=1 保持基准行为
         long t2 = System.nanoTime();
 
         System.out.println();
@@ -59,7 +59,7 @@ public class HydrologyBenchmark {
         float[] warmElevation = syntheticElevation(warmSize, warmSize, 1L);
         FluvialRiverNetwork.RiverTopology topology = FluvialRiverNetwork.build(
                 1L, 0, 0, warmElevation, null, warmSize, warmSize, 1.0f, false, 0f);
-        DetailedRiverCarver.carve(warmElevation, topology, warmSize, warmSize, 1.0f, 1.0f); // [v23-display-depth] displayGain=1 保持基准行为
+        DetailedRiverCarver.carve(warmElevation, topology, warmSize, warmSize, 1.0f, 1.0f); // [v24-depth-split] depthGain=1 保持基准行为
     }
 
     /** Layered value noise: enough ridges/depressions to exercise priority-flood and drainage realistically. */
