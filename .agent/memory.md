@@ -489,7 +489,7 @@ tag: 坑, PokerAgent, exec指令, 技巧
 tag: 坑, PowerShell, 构建坑, 技巧
 <!-- END:110 -->
 <!-- ID:111 -->
-[2026-12-10 宽深比案·侦察终局] max 实测 v23 视觉宽深比 0.45(宽14格/深31格, K=30, v23 G=30), 复现机制骨架(比=WDR有效×K/G, K=G时=WDR有效): 填洼面坡度贴地板5e-5→坡度项0.126, WDR=20×流量项×0.126。boost 实读(FRN L826-829): boost=min(MAX_CONFINEMENT_DEPTH_BOOST, sqrt(wanted/max(used,1e-3))), wanted=定律半径, used=min(wanted, allowed), allowed=谷宽允许半径; 宽谷boost=1, 仅窄谷>1 → 低地宽谷实测河"boost~2"旧反推作废, 闭合缺口改 1.62 vs 0.45(3.6×), 构成=flow(1.8km²由显示宽=K×物理宽倒推, K的stamping路径只读了L1201一行未验下限/合并)+实测坡度(5e-5是理论地板未验)+K生效值, 全部只能数据闭合: v25进游戏加参数dump一行log打 flow/slope/boost/radius/depth, 一次清账+顺带定NATIVE_RESOLUTION(=WorldPipelineModelConfig.nativeResolution()配置间接层, 数值未拿到, 决定去噪收益分支但不影响修复方向)。修复=FRN L661 channelDepths 调用行 surface(=L636 flood.filledSurface)→valleyReference 一token; valleyReference=smoothElevation 平滑面(FRN L211, 兜底raw, 兜底语义正确: 噪声仅scale>1加, scale≤1无噪); 取坡=沿下游单步差分 L1331(Math.max地板对负差分直接落5e-5, NaN雷区不存在), 深度地板0.3m L1318; 行为增量严格限深度(宽度shapeReaches L656已走自然面-谷宽扫描/蜿蜒爬坡全在平滑面, 几何链孤儿论再加固; 水位L663双面不动/boost不动/无死变量); build javadoc L164-167自证意图=河道形状跟平滑面不跟抖动, 修复定性=补全文档没贯穿的意图, 回馈上游最硬。纸面预测: 低地真坡1e-3~1e-2→WDR 0.92→2.3~4.5, 距小溪自然~7仍深1.6~3×→WDR_BASE=20/REF=0.05/EXP=0.3三常数重标定(全是对垃圾坡度标的, v22那次就是垃圾输入下调的)。河宽案销案(伪): 定律2.2×A^0.4无REF归一化(L1278), 量级健康(1km²→2.2m, 100km²→14m), 1.5m宽度地板是显式设计保可见性。主案patch-ready等max拍板v24叠/v25开, v25含dump实测环节。
+[2026-12-10 v25 落地] 宽深比案主修复已落地: channelDepths 坡度源 surface(填洼面)→valleyReference(平滑自然面, 与宽度链同源) + logChannelCalibration 每窗口一行 INFO 校准(flow/slope/wdr/radius/boost/depth 各 min/med/max) + ALGORITHM_VERSION 24→25 + 230.1.4.0。升版判决依据=序列化面实读(HydrologyProvider L397-407): 盘存 adjustedElevation(刻蚀床面)+waterSurface(水位)=深度下游产物, 深度本体不上盘但产物上盘, v23 勘误铁律适用。构建五折全网络坑(--offline 不穿 Exec 子进程/DNS 间歇抽风预热打法/mcp_config 不进 Gradle 缓存)已另档记忆 112。TEST 实例已部署 230.1.4.0(旧 230.1.3.0 锚 .bak-v24KgSplit, 实例 config 零改动)。余: max 游戏内实测(低地河深应回落, 看 FluvialRiverNetwork.calibration 日志行) + WDR_BASE/WDR_SLOPE_REF/WDR_SLOPE_EXP 三常数按校准日志重标定(现行值全是对垃圾坡度标的)。侦察期细节见 RIVER-REDO.md v25 段。
 tag: td情报, terrain-diffusion-mc, 河流形态, bug根因
 <!-- END:111 -->
 <!-- ID:112 -->
@@ -500,3 +500,11 @@ tag: td情报, terrain-diffusion-mc, 河流形态, bug根因
 4) PS 雷三发: 双引号内"第$_次:"的冒号被解析为变量域分隔符，须写 ${_}; $true 是只读常量不能当变量名赋值; 比较手滑 -e 不存在，应为 -eq。
 tag: 构建坑，网络环境，PowerShell, td情报
 <!-- END:112 -->
+<!-- ID:113 -->
+[2026-12-10] max 拍板: 注释一律不手动折行, 写成自然段单行/正常长度, 不管列宽, 不跟旧文件的折行风格. 现存代码里的手动折行注释不动它, 只约束新写的。
+tag: 用户偏好，代码风格，注释
+<!-- END:113 -->
+<!-- ID:114 -->
+[2026-12-10] TD fork 仓库 .agent/(memory.md / memory_meta.json / remember.md) 是 tracked 文件, 框架每次记忆写入都会弄脏它。惯例 = 每次内容笔 commit 时 git add 把 .agent 一并带上(先写记忆再 commit, 同消息内指令按序执行天然满足), 避免工作区常年挂 3 个脏文件。git 的 CRLF warning 是 autocrlf 常态噪音, 无需处理。
+tag: 提交惯例，terrain-diffusion-mc
+<!-- END:114 -->
