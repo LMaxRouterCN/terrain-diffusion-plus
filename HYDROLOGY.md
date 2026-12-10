@@ -1,18 +1,18 @@
 # 水文系统完整文档 (HYDROLOGY.md)
 
-对应代码状态: v23 (刻蚀深度对齐显示增益 K), ALGORITHM_VERSION 保持 22 — 深度是消费端现算, 盘缓存不受 v23 影响, 旧盘直接命中新行为; commit b7fb023, 2026-12-10。
+对应代码状态: v24 (深度增益 G 从宽度增益 K 拆出独立), ALGORITHM_VERSION 24, DISK_FORMAT 5 — G 三层进缓存身份, 换 G 自动换盘; commit 110ecb4, 2026-12-10。案卷勘误: v23 曾断言"保持 22 免删缓存", 后续 468724d 补 bump 22→23, 断言已废。
 案卷(过程记录)见 RIVER-REDO.md; 本文是系统现状的完整机制文档 + 现实对照 + 缺口清单。
 
 文件清单(common/src/main/java/.../hydrology/):
 
     FluvialRiverNetwork.java     2549 行  河网核心(填洼/汇流/选网/湖/河道刻画)
     CoarseDrainageProvider.java   698 行  粗层排水(跨瓦片河流连续性)
-    HydrologyProvider.java        507 行  规范瓦片调度+内存/磁盘缓存
+    HydrologyProvider.java        570 行  规范瓦片调度+内存/磁盘缓存
     HydrologyFloodValidation.java 205 行  并行填洼对拍验证工具
-    DetailedRiverCarver.java      181 行  高分辨率地形刻蚀
+    DetailedRiverCarver.java      218 行  高分辨率地形刻蚀
     MstTheoremCheck.java          108 行  MST 瓶颈定理经验验证工具
     HydrologyParallel.java         90 行  ForkJoin 并行封装
-    HydrologyBenchmark.java        76 行  性能基准工具
+    HydrologyBenchmark.java        88 行  性能基准工具
 
 ## 0. 全景: 三层管线
 
@@ -39,9 +39,9 @@
 
 调度层 HydrologyProvider 包住细层: 世界坐标规范瓦片(GRID_ORIGIN=-512 对齐),
 压缩表示 int16 海拔 / int16 群系 / uint8 水强 / int16 水面, 内存 LRU(条目数+字节双上限)
-+ 磁盘缓存(gameDir/terrain-diffusion-cache/hydrology/seed-<hex>/scale-<N>/sources-<高程档>/k<K>/<tileI>_<tileJ>.tdh)。
-ALGORITHM_VERSION 22 进 TileKey; v22 起 K 也进缓存身份 — 三层: 内存 TileKey, 盘头校验(DISK_FORMAT 4), 盘路径 k<K> 目录。
-改 K 或 bump 版本都自动换新缓存, 旧盘头校验不符即弃, 不会被误读。
++ 磁盘缓存(gameDir/terrain-diffusion-cache/hydrology/seed-<hex>/scale-<N>/sources-<高程档>/k<K>/g<G>/<tileI>_<tileJ>.tdh)。
+ALGORITHM_VERSION 24 进 TileKey; K(v22 起)与 G(v24 起)各进缓存身份 — 三层: 内存 TileKey, 盘头校验(DISK_FORMAT 5), 盘路径 k<K>/g<G> 目录。
+改 K/G 或 bump 版本都自动换新缓存, 旧盘头校验不符即弃, 不会被误读。
 
 ## 1. 产流模型: 水从哪来
 
@@ -107,10 +107,10 @@ buildTopologicalOrder: 子节点计数→BFS 队列, 从出口向源头逆序展
 锚点(代码注释原文): ~1.1m @ 0.18km2(可见门槛), ~14m @ 100km2, ~88m @ 1e4 km2, ~550m @ 1e6 km2。
 高海拔收缩: ×(1 − 0.48 × highAlt(650~2600m 渐入) × headwater), 山源头河缩到一半。
 钳位 [1.5m, 1000m]。半径 = W/2 换算成格 — 以上全是物理半径。
-river.width_exaggeration(K, 默认 1.0)是显示放大系数: v23 起乘进两处 — displayRadius
-(湿盘足迹 + 谷缓坡带)与刻蚀端 displayGain(床深与刻深上限同乘, 视觉横截面保持物理宽深比),
-深度律/水位/合并数组仍全程物理, K=1.0 与物理律逐位一致。
-(v19~v21 史: K 曾乘在 radiusPixels 上, 泄漏进深度 — K=30 时河深也 ×30; v22 解耦物理链, v23 以显示增益方式重进刻蚀端 — 输入物理律仍零 K。)
+river.width_exaggeration(K, 默认 1.0)管宽 — 乘 displayRadius(湿盘足迹 + 谷缓坡带);
+river.depth_exaggeration(G, 默认 1.0, v24 新增)管深 — 乘刻蚀端 depthGain(床深与刻深上限, 见第 8 章)。
+深度律/水位/合并数组仍全程物理, K 与 G 均 1.0 时与物理律逐位一致。
+(v19~v21 史: K 曾乘在 radiusPixels 上, 泄漏进深度 — K=30 时河深也 ×30; v22 解耦物理链, v23 以显示增益重进刻蚀端; v24 深度增益拆独立键 G — 输入物理律零 K 零 G。)
 
 此律取代旧"16 像素帽"常宽律(旧律米宽虚胖 50~75 倍且全部干流同宽, 小河被杀)。
 
@@ -213,7 +213,7 @@ v22(S^0.3) 理论值(公式直算, 同 Q 序):
 盖章: 对每对上下游格沿 Hermite 曲线以 0.2 格步长采样,
 流量/半径/深/水面线性插值, stampChannelPoint 对每采样点:
 
-    displayRadius = 物理河半径 × K — 盖章入口; v23 起刻蚀深度同乘 K (见第 8 章), 物理律全程免 K
+    displayRadius = 物理河半径 × K — 盖章入口; v24 起刻蚀深度由独立 G 管 (见第 8 章), 物理律全程免 K 免 G
     谷影响半径 = 2.5 × displayRadius(谷缓坡场, 随 K 同步放大)
     截面 = smoothstep(1 − 距/displayRadius) 内的湿格强度
     profile/load/channelRadius/channelDepth 单调只增 → max-merge(合并值全物理, 不见 K)
@@ -225,9 +225,9 @@ v22(S^0.3) 理论值(公式直算, 同 Q 序):
 ## 8. 刻蚀 (DetailedRiverCarver.carve)
 
     湖格: 床 = 水面 − 湖深(帽 20 块 × 格换算乘子 [长期记忆: 079])
-    河格: 床 = 水面 − 中心深 × K × profile^0.7 / 米每格  (v23: 显示深度增益 K, 与盖章足迹同 K — 宽深同乘, 视觉横截面形状不变; 湖深链不乘)
+    河格: 床 = 水面 − 中心深 × G × profile^0.7 / 米每格  (v24: 显示深度增益 G 独立于 K — 宽深可分别调; 湖深链不乘)
            (深度向岸按 0.7 次幂渐缩 —— 岸是"趟水进去"的, 不是两阶边墙)
-    刻深上限 = (1 + 1.5√load + 3.5×profile) × (1 − 0.35×陡度) × 格换算 × K  (v23: 帽同乘 K 保显示域防沟槽裕度; 湖帽不乘 — 湖深链无 K 自洽)
+    刻深上限 = (1 + 1.5√load + 3.5×profile) × (1 − 0.35×陡度) × 格换算 × G  (v24: 帽同乘 G 保显示域防沟槽裕度; 湖帽不乘 — 湖深链无 G 自洽)
            弯足迹蹭到高边坡时只挖局部, 不硬开一条全深渠穿过去
 
 后处理:
@@ -261,13 +261,13 @@ GPU 空闲轮询(2s)时后台算 — 工作量不变, 只改"什么时候算"。
 ## 10. 瓦片与缓存 (HydrologyProvider)
 
     规范瓦片: GRID_ORIGIN = −512 对齐, 请求区永远不当排水域
-    TileKey = (seed, scale, blockLowAltitudeSources, tileI, tileJ, algoVer, K) — v22 起 K 进缓存身份
+    TileKey = (seed, scale, blockLowAltitudeSources, tileI, tileJ, algoVer, K, G) — v22 起 K / v24 起 G 进缓存身份
     压缩: int16 海拔 / int16 群系 / uint8 水强 / int16 水面
     encodeWaterMask: max(profile × (0.55+0.45×load), 湖深/24), 量化到 0..255
 
     内存: access-order LRU(条目数+字节双上限)
     磁盘: 单写线程 + 原子改名落盘, 关停钩子等 60s 排空(粗瓦片几分钟推理, 半截 .tmp 下次全重算)
-    盘头: DISK_FORMAT 4 + 完整 key 校验(含 K) — 头校验不符即弃, 换 K 或 bump 版本自动换盘
+    盘头: DISK_FORMAT 5 + 完整 key 校验(含 K, G) — 头校验不符即弃, 换 K/G 或 bump 版本自动换盘
     getRegionIfResident: 区块生成线程只拼已驻留瓦片, 不排队等无关大瓦片 — 拿到的与生成路径逐字节一致
     每瓦片生成锁(ConcurrentHashMap): 同瓦片防双算; 跨瓦片不互斥(不同外部线程的 invoke 各自 park)
 
@@ -427,7 +427,7 @@ max 原话定调: "完事之后完整看一遍现在的水文系统,写个完整
       gradle/conventions/multiloader-loader.gradle L12,
       三版本产物缺 terrain-diffusion-mc.properties — 新用户配置不落盘,
       老配置不补 river.* 新键(修法 A 改 L12 / B 放回版本目录, 待 max 选)
-    老用户 TEST 实例: 配置文件是旧的, 新 river 键需手动补(案卷已记) — 2026-12-09 勘误结案: river.width_exaggeration=30.0 已在配置中(L203), 此条过时
+    老用户 TEST 实例: v24 起 backfillMissingKeys() 自动把模板新增键尾部追加进已播种配置, 不动用户已有行(编译已验, 运行时随实测)
 
 ## 15. 结语
 
@@ -438,5 +438,5 @@ v19 的位置: 宽深比从常数变实时函数, 深度有了单一事实源, W
 地形先于河的单向因果是根约束, 但它换来的是瓦片级确定性+性能, 放弃耦合演化的
 建模自由换管线稳定性, 这个 trade-off 在缺口 5(三角洲)处会首次真正顶到天花板。
 
-(文档完 — 机制对应 v23 / commit b7fb023 / 2026-12-10 正文同步; 深读覆盖 8 文件,
+(文档完 — 机制对应 v24 / commit 110ecb4 / 2026-12-10 正文同步; 深读覆盖 8 文件,
 resolveFlatDrainage 与 runPriorityFloodFast 算法内部未逐行, 文档只述其职责。)

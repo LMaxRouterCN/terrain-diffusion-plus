@@ -350,3 +350,29 @@ K=30 旧盘直接命中新行为, 免删缓存。落地: DRC carve() 加 float d
 已编入缓存身份, 纠正 v22 前"不参与缓存键"旧话)。
 
 预期(K=30, s=6): 大河 60 宽 × 7-13 格深, 湖/水位/物理零变, K=1 位级不变。实测待 max。
+
+---
+
+## v24 施工记录 + 结案: 深度增益 G 拆出独立 (2026-12-10)
+
+**拍板**: max 旋钮家族愿景(世界气候纪元控制面板)落第一块: 显示层 K(宽, river.width_exaggeration)+G(深, river.depth_exaggeration)本轮落地; 源头层(有效降水/径流乘数)与纪元层(温度/海拔乘数)后续轮。max 原话: "本来也不是要他一定这么宽一定这么深,反正别的不用管"; "想了一下,这个好像没法计算出来,只能搞配置值"。G 模板默认 1.0, max 实例 5.0。
+
+**改动**(commit 110ecb4, 10 文件 354+/172-):
+- Config: 新键 river.depth_exaggeration(G) + backfillMissingKeys() — 模板新增键自动尾部追加进已播种配置, 不动用户已有行, 老用户零手动迁移
+- DetailedRiverCarver: displayGain → depthGain; 床深 + 刻深上限同乘 G
+- HydrologyProvider: TileKey 加 depthExaggeration; 盘头写/读 G(DISK_FORMAT 4→5); diskPath 插 g<G> 目录层 — G 三层进缓存身份, 换 G 自动换盘
+- LocalTerrainProvider: 刻蚀调用传 riverDepthExaggeration() — 消费端注入, 物理盘零污染
+- ALGORITHM_VERSION 23→24; 模板 K/G 拆段双语重写; 版本 230.1.2.0 → 230.1.3.0
+
+**案卷勘误**: v23 段"ALGORITHM_VERSION 保持 22, K=30 旧盘直接命中新行为, 免删缓存"断言已被后续 commit 468724d 推翻(补 bump 22→23, 深度行为变更必须换缓存身份)。
+
+**构建四折**(全环境因素, 代码零错):
+1. 网络瞬断: mcp_config HEAD 解析"未知主机"(maven.minecraftforge.net + blamejared 同窗), 后探测三源全 200 — 墙边抖动, 两次命中
+2. BOM: 上轮 WriteAllText 配 [Text.Encoding]::UTF8 给 5 个 Java 文件头注入 EF BB BF → javac "非法字符 \ufeff"×10 — 隐性错误典型: 网络故障挡在编译前, 修完网络才露头
+3. 剥壳空转: ReadAllText 静默消费 BOM → 检测恒 false → 假"无BOM"零写入, 字节验证才暴露
+4. 字节级剥壳(ReadAllBytes/WriteAllBytes)+ 清 overlay 陈旧副本 → exit 0, 产物 8,186,634B(20261210155410)
+PowerShell 编码坑已入 [长期记忆: 110]。
+
+**部署**: TEST 实例 mods 现 230.1.3.0(20261210155410); v23 最后版(20261210022512)改锚 .bak-v23Kdepth; 实例 config 尾部追加 river.depth_exaggeration=5.0(首启前加 — 回填见键即跳过, 双保险)。
+
+**预期**(K=30, G=5, s=6): 大河 60 宽 × 物理深×5; 湖/水位/物理链零变; K=G=1.0 位级不变。实测归 max。
