@@ -376,3 +376,18 @@ PowerShell 编码坑已入 [长期记忆: 110]。
 **部署**: TEST 实例 mods 现 230.1.3.0(20261210155410); v23 最后版(20261210022512)改锚 .bak-v23Kdepth; 实例 config 尾部追加 river.depth_exaggeration=5.0(首启前加 — 回填见键即跳过, 双保险)。
 
 **预期**(K=30, G=5, s=6): 大河 60 宽 × 物理深×5; 湖/水位/物理链零变; K=G=1.0 位级不变。实测归 max。
+
+## v25 施工记录: 深度链坡度源换平滑自然面 (2026-12-10)
+
+根因(记忆 111 侦察终局): channelDepths 坡度读填洼面(flood.filledSurface) — 谷内填洼后平坦, 沿下游差分贴 5e-5 地板, Manning 宽深比的坡度项被压死 → 低地河超深(实测宽深比 0.45)。宽度链(谷宽扫描/蜿蜒爬坡)与 solveWaterLevels 双面结构早已走 valleyReference 平滑面, 坡度源是最后一个读填洼面的几何消费孤儿。
+
+改动(FluvialRiverNetwork.java, commit 6f2a9ae):
+- L661 一 token: channelDepths 坡度输入 surface→valleyReference, 与宽度链同源
+- logChannelCalibration: 每窗口一行 INFO(flow/slope/wdr/radiusM/boost/depthM 各 min/med/max) — 游戏内截图对账, 一次校准 WDR_BASE/WDR_SLOPE_REF/WDR_SLOPE_EXP(现行三常数全是对垃圾坡度标的, 低地真坡 1e-3~1e-2 下纸面 WDR 0.92~4.5)
+- 版本 230.1.3.0 → 230.1.4.0
+
+缓存身份: ALGORITHM_VERSION 24→25(HydrologyProvider L40)。判决依据 = 序列化面实读(L397-407): 盘存 adjustedElevation(刻蚀后床面)+waterSurface(水位) = 深度链下游产物; 深度数组本体不上盘但产物上盘, v23 勘误铁律(深度行为变更必须换缓存身份, 468724d 实证)适用 — 不升则旧 v24 盘静默喂旧深度, 实测白测。盘路径含 v25/ 目录层, 旧 v24/ 盘并存不删, 首载重生成稍慢属预期。
+
+构建五折全因网络(代码零错): ①SNAPSHOT 插件解析撞 DNS 间歇抽风(战1/战2) ②--offline 不穿 Exec 子进程 — buildForgeWindows 另起 gradlew 跑 :forge:build, 外层旗只管外层(战3) ③mcp_config zip 由 NeoForm Runtime 抓取不进 Gradle 缓存体系, 版本号变更唤醒 createMinecraftArtifacts 重跑联网 HEAD 撞抽风窗(战3/4)。解法 = DNS 预热趁热窗重触发(战5 绿), mcp_config 入缓存后该路径免疫(坑全档记忆 112)。
+
+部署: TEST 实例 mods 230.1.4.0(20261210213940); 旧 230.1.3.0 锚 .bak-v24KgSplit。v25 无新配置键, 实例 config 零改动(深度键 G=5 沿用 v24)。实测归 max: 老存档低地河深应回落, 日志行 FluvialRiverNetwork.calibration 对账。

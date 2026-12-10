@@ -488,3 +488,15 @@ tag: 坑, PokerAgent, exec指令, 技巧
 2026-12-10 实证: PowerShell [IO.File]::WriteAllText 传 [Text.Encoding]::UTF8 会在文件头注入 UTF-8 BOM(EF BB BF)——.NET 的 UTF8 静态属性带 BOM 前导, WriteAllText 会如实写出; 该编码对象用于 ReadAllText 无害(读取时剥), 用于 WriteAllText 有毒(写入时加)。Java 编译器把文件头 BOM 当"非法字符 \ufeff"报 10 错。修法: 写文件统一用 New-Object System.Text.UTF8Encoding($false) (无 BOM 构造), 或写后检查 ReadAllBytes 前 3 字节手动剥。[检测侧补坑] ReadAllText 静默消费 BOM 会导致 $t[0] -eq [char]0xFEFF 检测永远 false——文本级检测 BOM 不可靠, 必须 ReadAllBytes 字节级检测 (前 3 字节 EF BB BF) + WriteAllBytes 跳 3 字节写回, 绕过文本编码歧义。与记忆109(换行符自适应)同族: exec 通道改文件两大隐形坑——换行风格 + BOM 前导, 两者都根治于"读写全用字节, 不走文本编码层"。
 tag: 坑, PowerShell, 构建坑, 技巧
 <!-- END:110 -->
+<!-- ID:111 -->
+[2026-12-10 宽深比案·侦察终局] max 实测 v23 视觉宽深比 0.45(宽14格/深31格, K=30, v23 G=30), 复现机制骨架(比=WDR有效×K/G, K=G时=WDR有效): 填洼面坡度贴地板5e-5→坡度项0.126, WDR=20×流量项×0.126。boost 实读(FRN L826-829): boost=min(MAX_CONFINEMENT_DEPTH_BOOST, sqrt(wanted/max(used,1e-3))), wanted=定律半径, used=min(wanted, allowed), allowed=谷宽允许半径; 宽谷boost=1, 仅窄谷>1 → 低地宽谷实测河"boost~2"旧反推作废, 闭合缺口改 1.62 vs 0.45(3.6×), 构成=flow(1.8km²由显示宽=K×物理宽倒推, K的stamping路径只读了L1201一行未验下限/合并)+实测坡度(5e-5是理论地板未验)+K生效值, 全部只能数据闭合: v25进游戏加参数dump一行log打 flow/slope/boost/radius/depth, 一次清账+顺带定NATIVE_RESOLUTION(=WorldPipelineModelConfig.nativeResolution()配置间接层, 数值未拿到, 决定去噪收益分支但不影响修复方向)。修复=FRN L661 channelDepths 调用行 surface(=L636 flood.filledSurface)→valleyReference 一token; valleyReference=smoothElevation 平滑面(FRN L211, 兜底raw, 兜底语义正确: 噪声仅scale>1加, scale≤1无噪); 取坡=沿下游单步差分 L1331(Math.max地板对负差分直接落5e-5, NaN雷区不存在), 深度地板0.3m L1318; 行为增量严格限深度(宽度shapeReaches L656已走自然面-谷宽扫描/蜿蜒爬坡全在平滑面, 几何链孤儿论再加固; 水位L663双面不动/boost不动/无死变量); build javadoc L164-167自证意图=河道形状跟平滑面不跟抖动, 修复定性=补全文档没贯穿的意图, 回馈上游最硬。纸面预测: 低地真坡1e-3~1e-2→WDR 0.92→2.3~4.5, 距小溪自然~7仍深1.6~3×→WDR_BASE=20/REF=0.05/EXP=0.3三常数重标定(全是对垃圾坡度标的, v22那次就是垃圾输入下调的)。河宽案销案(伪): 定律2.2×A^0.4无REF归一化(L1278), 量级健康(1km²→2.2m, 100km²→14m), 1.5m宽度地板是显式设计保可见性。主案patch-ready等max拍板v24叠/v25开, v25含dump实测环节。
+tag: td情报, terrain-diffusion-mc, 河流形态, bug根因
+<!-- END:111 -->
+<!-- ID:112 -->
+2026-12-10 v25 构建五战复盘，三条硬坑+三颗PS雷:
+1) buildForgeWindows 是 Exec 任务，它另起子 gradlew 进程跑 :forge:build → 命令行给的 --offline 只作用于外层(settings 插件解析层)，子进程照常联网。要全链离线必须把 --offline 写进子进程任务参数里。
+2) 本机对 maven 域名的 DNS 间歇抽风: 同域名4连解析第1次NXDOMAIN后3次成功(fabricmc稳定/forge间歇，分域名选择性行为)，但网络本体活着(真IP直连200)。对策: 触发前反复解析预热OS DNS缓存，趁热窗立即重触发；关键工件一旦进缓存永久免疫该路径。
+3) mcp_config zip 由 NeoForm Runtime 抓取，不走 Gradle 仓库体系、不进 modules-2 缓存，forge_gradle/maven_downloader 里的旧副本它不认(每次HEAD校验)。版本号变更会唤醒 createMinecraftArtifacts 重跑并触发联网。
+4) PS 雷三发: 双引号内"第$_次:"的冒号被解析为变量域分隔符，须写 ${_}; $true 是只读常量不能当变量名赋值; 比较手滑 -e 不存在，应为 -eq。
+tag: 构建坑，网络环境，PowerShell, td情报
+<!-- END:112 -->

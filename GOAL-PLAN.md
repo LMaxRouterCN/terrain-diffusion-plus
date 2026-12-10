@@ -357,5 +357,5 @@ max 指令"干,提交随便"。17 处编辑分两批落地(首批 PowerShell @()
 ## 河流形态重做案 (2026-12-07 ~ 12-10, RIVER-REDO)
 
 上游水文长期失真(恒宽恒深/无小河/胶囊岸)。fork 内重写河流物理律(Leopold-Maddock 宽律 + Manning 宽深比), v18~v24 多轮迭代后落地显示层双旋钮: river.width_exaggeration(宽 K) 与 river.depth_exaggeration(深 G, v24 新增, 独立可调)。缓存身份三层含 K/G, 改值自动换盘。配置回填机制 backfillMissingKeys() 让老用户零手动迁移。
-现状: 代码+构建+部署(TEST 实例 230.1.3.0)全链毕, 待游戏内实测。
+现状: 代码+构建+部署(TEST 实例 230.1.4.0)全链毕, 待游戏内实测。v25(坡度源修复+校准日志+缓存身份升 25, 6f2a9ae)见 RIVER-REDO.md 尾段。
 深读: HYDROLOGY.md(机制全景) / RIVER-REDO.md(施工案卷全程)。
