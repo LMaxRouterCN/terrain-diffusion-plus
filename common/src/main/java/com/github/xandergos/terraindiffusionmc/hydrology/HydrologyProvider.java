@@ -37,8 +37,8 @@ public final class HydrologyProvider {
     private static final Logger LOG = LoggerFactory.getLogger(HydrologyProvider.class);
 
     /** Increment when generated hydrology or compact encoding becomes semantically incompatible. */
-    private static final int ALGORITHM_VERSION = 26; // [v26-meander-k 2026-12-11] meander amplitude now scales with display K (meandering is display geometry, K=1 identity); identical inputs give different geometry, so per the v23 errata rule the version bumps and old hydrology tiles regenerate. [v25-slope-source 2026-12-10] depth-chain slope source moved from the filled surface to the smoothed natural face (channelDepths reads valleyReference now); depth values change for identical inputs, so per the v23 errata rule (depth behaviour change must change cache identity) the version bumps and old hydrology tiles regenerate. [长期记忆: 111] [v24-depth-split 2026-12-10] K/G split: depth now scales with river.depth_exaggeration G (independent of width K); TileKey/disk header/disk path carry G too. [v23-depth-gain 2026-12-10] carve depth scaled with display K (superseded by v24 split). [v22-display-k 2026-12-09] display K decoupled from physics: width_exaggeration moved from radiusPixels to the stamping footprint; WDR slope exponent 0.5->0.3 (Manning); TileKey + disk path carry K so caches switch automatically (supersedes v21-throughflow)
-    private static final int DISK_FORMAT_VERSION = 5; // [v24] G field added to the tile header (after widthExaggeration); [v22] K field added (after tileJ)
+    private static final int ALGORITHM_VERSION = 28; // [v28-meander-spectrum 2026-12-11] meander law rebuilt: wavelength lambda = 11 W (Leopold scaling), amplitude A = min(1.6 W, 0.42 valley), noise bands retired; identical inputs give different geometry, so per the v23 errata rule the version bumps and old tiles regenerate. [v27-meander-order 2026-12-11] meander cap order swapped: the valley cap now constrains the physical belt before K magnifies it (v26 capped the stretched amplitude, so at K >> 1 every river ran at 42% of valley width); identical inputs give different geometry, so per the v23 errata rule the version bumps and old tiles regenerate. [v26-meander-k 2026-12-11] meander amplitude now scales with display K (meandering is display geometry, K=1 identity); identical inputs give different geometry, so per the v23 errata rule the version bumps and old hydrology tiles regenerate. [v25-slope-source 2026-12-10] depth-chain slope source moved from the filled surface to the smoothed natural face (channelDepths reads valleyReference now); depth values change for identical inputs, so per the v23 errata rule (depth behaviour change must change cache identity) the version bumps and old hydrology tiles regenerate. [长期记忆: 111] [v24-depth-split 2026-12-10] K/G split: depth now scales with river.depth_exaggeration G (independent of width K); TileKey/disk header/disk path carry G too. [v23-depth-gain 2026-12-10] carve depth scaled with display K (superseded by v24 split). [v22-display-k 2026-12-09] display K decoupled from physics: width_exaggeration moved from radiusPixels to the stamping footprint; WDR slope exponent 0.5->0.3 (Manning); TileKey + disk path carry K so caches switch automatically (supersedes v21-throughflow)
+    private static final int DISK_FORMAT_VERSION = 6; // [v28] four meander fields appended to the tile header (after depthExaggeration); [v24] G field added to the tile header (after widthExaggeration); [v22] K field added (after tileJ)
     private static final int DISK_MAGIC = 0x54444859; // TDHY
     /** Keeps the initial explorer viewport centered on a canonical grid boundary-compatible origin. */
     public static final int GRID_ORIGIN = -512;
@@ -56,7 +56,7 @@ public final class HydrologyProvider {
         HydrologyTile generate(int coreI0, int coreJ0, int coreSize, int halo, int scale, boolean blockLowAltitudeSources);
     }
 
-    private record TileKey(long seed, int scale, boolean blockLowAltitudeSources, int tileI, int tileJ, int algorithmVersion, float widthExaggeration, float depthExaggeration) {} // [v22] K + [v24] G are part of the cache identity
+    private record TileKey(long seed, int scale, boolean blockLowAltitudeSources, int tileI, int tileJ, int algorithmVersion, float widthExaggeration, float depthExaggeration, float meanderWavelengthWidths, float meanderAmplitudeWidths, float meanderValleyFraction, int meanderMinWavelengthPx) {} // [v22] K + [v24] G + [v28] meander law fields are part of the cache identity
 
     private final TileGenerator generator;
     private final int tileSize;
@@ -240,14 +240,14 @@ public final class HydrologyProvider {
     /** Memory-cache probe only: never generates and never touches the disk cache. */
     private HydrologyTile residentTile(long seed, int scale, boolean blockLowAltitudeSources,
                                        int tileI, int tileJ) {
-        TileKey key = new TileKey(seed, scale, blockLowAltitudeSources, tileI, tileJ, ALGORITHM_VERSION, TerrainDiffusionConfig.riverWidthExaggeration(), TerrainDiffusionConfig.riverDepthExaggeration()); // [v22] K + [v24] G in the key
+        TileKey key = new TileKey(seed, scale, blockLowAltitudeSources, tileI, tileJ, ALGORITHM_VERSION, TerrainDiffusionConfig.riverWidthExaggeration(), TerrainDiffusionConfig.riverDepthExaggeration(), TerrainDiffusionConfig.meanderWavelengthWidths(), TerrainDiffusionConfig.meanderAmplitudeWidths(), TerrainDiffusionConfig.meanderValleyFraction(), TerrainDiffusionConfig.meanderMinWavelengthPx()); // [v22] K + [v24] G + [v28] meander law in the key
         synchronized (this) {
             return cache.get(key);
         }
     }
 
     private HydrologyTile getTile(long seed, int scale, boolean blockLowAltitudeSources, int tileI, int tileJ) {
-        TileKey key = new TileKey(seed, scale, blockLowAltitudeSources, tileI, tileJ, ALGORITHM_VERSION, TerrainDiffusionConfig.riverWidthExaggeration(), TerrainDiffusionConfig.riverDepthExaggeration()); // [v22] K + [v24] G in the key
+        TileKey key = new TileKey(seed, scale, blockLowAltitudeSources, tileI, tileJ, ALGORITHM_VERSION, TerrainDiffusionConfig.riverWidthExaggeration(), TerrainDiffusionConfig.riverDepthExaggeration(), TerrainDiffusionConfig.meanderWavelengthWidths(), TerrainDiffusionConfig.meanderAmplitudeWidths(), TerrainDiffusionConfig.meanderValleyFraction(), TerrainDiffusionConfig.meanderMinWavelengthPx()); // [v22] K + [v24] G + [v28] meander law in the key
         synchronized (this) {
             HydrologyTile cached = cache.get(key);
             if (cached != null) {
@@ -382,7 +382,11 @@ public final class HydrologyProvider {
             if (in.readInt() != key.scale || in.readBoolean() != key.blockLowAltitudeSources
                     || in.readInt() != key.tileI || in.readInt() != key.tileJ
                     || in.readFloat() != key.widthExaggeration
-                    || in.readFloat() != key.depthExaggeration) { // [v22] K + [v24] G: cache identity parts
+                    || in.readFloat() != key.depthExaggeration
+                    || in.readFloat() != key.meanderWavelengthWidths
+                    || in.readFloat() != key.meanderAmplitudeWidths
+                    || in.readFloat() != key.meanderValleyFraction
+                    || in.readInt() != key.meanderMinWavelengthPx) { // [v22] K + [v24] G + [v28] meander law: cache identity parts
                 throw new IOException("tile key mismatch");
             }
             int originI = in.readInt();
@@ -439,6 +443,10 @@ public final class HydrologyProvider {
                     out.writeInt(key.tileJ);
                     out.writeFloat(key.widthExaggeration); // [v22] K: cache identity part
                     out.writeFloat(key.depthExaggeration); // [v24] G: cache identity part
+                    out.writeFloat(key.meanderWavelengthWidths); // [v28] meander law: cache identity part
+                    out.writeFloat(key.meanderAmplitudeWidths); // [v28] meander law: cache identity part
+                    out.writeFloat(key.meanderValleyFraction); // [v28] meander law: cache identity part
+                    out.writeInt(key.meanderMinWavelengthPx); // [v28] meander law: cache identity part
                     out.writeInt(tile.originI);
                     out.writeInt(tile.originJ);
                     out.writeInt(tileSize);
@@ -474,6 +482,8 @@ public final class HydrologyProvider {
                 .resolve(key.blockLowAltitudeSources ? "sources-min-775m" : "sources-unrestricted")
                 .resolve("k" + key.widthExaggeration) // [v22] K part of the on-disk cache identity
                 .resolve("g" + key.depthExaggeration) // [v24] G part of the on-disk cache identity
+                .resolve("mw" + key.meanderWavelengthWidths + "-ma" + key.meanderAmplitudeWidths
+                        + "-mv" + key.meanderValleyFraction + "-mm" + key.meanderMinWavelengthPx) // [v28] meander law part of the on-disk cache identity
                 .resolve(key.tileI + "_" + key.tileJ + ".tdh");
     }
 

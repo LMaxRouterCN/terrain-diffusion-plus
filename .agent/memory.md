@@ -195,9 +195,9 @@ tag: terrain-diffusion-mc，td情报，坑
 tag: td情报, terrain-diffusion-mc, 架构决策, 用户偏好
 <!-- END:044 -->
 <!-- ID:045 -->
-TD fork 构建配方 (2026-11-10实证, 2026-12-05补充): buildForgeWindows 任务必须以 versions\1.20.1 为 cwd 跑, 在 fork 根下报 "Task not found"; gradlew.bat 用 fork 根的那份; 产物在 versions\1.20.1\forge\build\libs\。任务定义不在 vdir 顶层 *.gradle (grep 零命中, 疑在 applied script 或 buildSrc, 未追)。env 四件套: TD_MIRROR=1 / GRADLE_USER_HOME=F:\MOVED\.gradle / JAVA_HOME=E:\Java\Zulu\zulu-17 / TEMP=TMP=D:\temp。构建时长约 2.5 分钟。
-[2026-12-05补充] 单独验证公共模块: 同配方下跑 :common:compileJava 即可(43s), settings.gradle按任务名按需include——任务名不含forge/fabric时两个loader模块不配置,绕开NeoForge依赖解析。注意: compileJava依赖createMinecraftArtifacts(NeoForm运行时), 冷缓存下 --offline 会因缺 asm-commons-9.5 / commons-collections-3.2.2 失败, 联网跑一次补齐缓存(F:\MOVED\.gradle)后即可离线。另: 编译前有 terrainDiffusionSyncCommonMainJavaOverlay 任务, 把fork根 common/ 的源码同步到 versions/1.20.1/common/——改公共代码只改fork根 common/ 即可。
-tag: 构建坑, terrain-diffusion-mc, buildForgeWindows, compileJava
+TD fork 构建配方 (2026-11-10实证, 2026-12-05补充, 2026-12-11 v27构建再实证+结案): buildForgeWindows 任务必须在 versions\1.20.1 为根的上下文跑(fork 根 cwd 下报 "Task not found"); 两种等效姿势: ①Set-Location versions\1.20.1 后直接 gradlew.bat ②任意位置 gradlew.bat -p versions\1.20.1, wrapper 用 fork 根那份; 产物在 versions\1.20.1\forge\build\libs\。任务名结案: 是根 build.gradle 里 terrainDiffusionBuildVariants 映射(taskSuffix:'Windows'等)动态拼出来的, 字面量 grep 零命中是必然, 不在 applied script。settings.gradle 按任务名智能 include: 任务名含 forge/fabric 字样只 include 对应 loader(跳过 Fabric Loom 配置加速), 含 build/assemble 等全量词才双 loader。env 四件套: TD_MIRROR=1 / GRADLE_USER_HOME=F:\MOVED\.gradle / JAVA_HOME=E:\Java\Zulu\zulu-17 / TEMP=TMP=D:\temp。构建时长约 2.5 分钟(2026-12-11 实测 2m43s)。
+[2026-12-05补充] 单独验证公共模块: 同配方下跑 :common:compileJava 即可(43s)。注意: compileJava依赖createMinecraftArtifacts(NeoForm运行时), 冷缓存下 --offline 会因缺 asm-commons-9.5 / commons-collections-3.2.2 失败, 联网跑一次补齐缓存(F:\MOVED\.gradle)后即可离线。另: 编译前有 terrainDiffusionSyncCommonMainJavaOverlay 任务, 把fork根 common/ 的源码同步到 versions/1.20.1/common/——改公共代码只改fork根 common/ 即可。
+tag: 构建坑，terrain-diffusion-mc, buildForgeWindows, gradle
 <!-- END:045 -->
 <!-- ID:046 -->
 TD 种子架构 (2026-11-10 D5-U4 实测二次反转后修正): 管线随机源全链条吃 seed (coarse L195 seed / L211 seed+1, latent seed+5819/5820, decoder seed+5819, 均为管线seed+用途偏移, 接线本身健康)。**2026-11-10 04:1x max 实测: codec 修复后存读不崩 (codec 案结案), 但新世界地形+出生点与旧世界全同 → "level.dat 写残致 seed 复用/两案合并"结论被实测推翻, 种子案独立重开**。铁证: 地形+spawn 全同 = pipeline 眼中 seed 恒定。分水岭 = max 对两个世界各输 /seed 对报 (seed 同=创建侧, seed 异=传递链断)。新嫌疑: ①两世界 seed 本就相同 ②pipeline 构造时 seed 来源 (biome source ctor?) ③init/setSeed 触发时机晚于地形/spawn 计算 ④静态单例不随世界重建 ⑤config 固定 seed 项。**新雷: fork 根下 common/ 与 versions\1.20.1\common/ 双源码副本, 构建用后者, D5-U1/U2 侦查读的是前者, 同步性 D5-U4 hash 钉死中**。磁盘缓存 TileKey 含 seed 无污染 (此结论不受影响)。
@@ -493,11 +493,12 @@ tag: 坑, PowerShell, 构建坑, 技巧
 tag: td情报, terrain-diffusion-mc, 河流形态, bug根因
 <!-- END:111 -->
 <!-- ID:112 -->
-2026-12-10 v25 构建五战复盘，三条硬坑+三颗PS雷:
-1) buildForgeWindows 是 Exec 任务，它另起子 gradlew 进程跑 :forge:build → 命令行给的 --offline 只作用于外层(settings 插件解析层)，子进程照常联网。要全链离线必须把 --offline 写进子进程任务参数里。
-2) 本机对 maven 域名的 DNS 间歇抽风: 同域名4连解析第1次NXDOMAIN后3次成功(fabricmc稳定/forge间歇，分域名选择性行为)，但网络本体活着(真IP直连200)。对策: 触发前反复解析预热OS DNS缓存，趁热窗立即重触发；关键工件一旦进缓存永久免疫该路径。
-3) mcp_config zip 由 NeoForm Runtime 抓取，不走 Gradle 仓库体系、不进 modules-2 缓存，forge_gradle/maven_downloader 里的旧副本它不认(每次HEAD校验)。版本号变更会唤醒 createMinecraftArtifacts 重跑并触发联网。
-4) PS 雷三发: 双引号内"第$_次:"的冒号被解析为变量域分隔符，须写 ${_}; $true 是只读常量不能当变量名赋值; 比较手滑 -e 不存在，应为 -eq。
+2026-12-10 v25 构建五战复盘 + 12-11 v26 三战补强, 四条硬坑+PS雷:
+1) buildForgeWindows 是 Exec 任务, 另起子 gradlew 跑 :forge:build, 命令行 --offline 只作用外层; 全链离线必须写进子进程参数。
+2) 本机对 maven 域名 DNS 间歇抽风(同域名4连第1次失败后3次成功; v26夜实锤: forge maven 域 UnknownHostException 乱码报文=GBK)。**12-11 战术成功: DoH(doh.pub, headers accept application/dns-json) 拿真IP → hosts 临时预填(标记行+备份, try/finally 回退) → 构建过。forge maven 挂 Cloudflare(172.67.161.211/104.21.58.163), hosts 对它有效因为它只吃DNS抽风不吃SNI阻断(对比 neoforged 死域名 hosts 无效, 见记忆032)。**
+3) mcp_config zip 由 NFRT/组件元数据规则抓取, 不进 modules-2; td-mirror 的 content filter 只放行 net.neoforged+net.neoforged.accesstransformers 组, de.oceanlabs.mcp 组被挡→落到 forge maven 联网。**雷: metadata rule 用文件时间戳重写版本号(1.20.1-20230612.114412), 本地补仓需伪造 LastWriteTime=2023-06-12 11:44:12 UTC, 脆弱未做。zip 存量三份: forge_gradle\maven_downloader 两份 + neoformruntime\artifacts 一份(均 1740711B)。**
+4) v26 教训复刻: 完整配方四件套(TD_MIRROR=1+GRADLE_USER_HOME=F:\MOVED\.gradle+JAVA_HOME=E:\Java\Zulu\zulu-17+TEMP=TMP=D:\temp)一个不能漏, 漏 TD_MIRROR 就撞 neoforged SNI 死墙; DNS 预热要打"实际请求的域名"不是死域名。
+PS 雷三发: 双引号内"第$_次:"须写 ${_}; $true 只读; -e 不存在应 -eq。
 tag: 构建坑，网络环境，PowerShell, td情报
 <!-- END:112 -->
 <!-- ID:113 -->

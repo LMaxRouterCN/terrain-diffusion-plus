@@ -69,16 +69,6 @@ public final class FluvialRiverNetwork {
     private static final float CONFINEMENT_FRACTION = 0.72f;
     /** Width lost to confinement comes back as depth, up to this factor. */
     private static final float MAX_CONFINEMENT_DEPTH_BOOST = 2.0f;
-    /** Meander amplitude as a multiple of channel width, and its floor and ceiling. */
-    private static final float MEANDER_AMPLITUDE_WIDTHS = 2.4f;
-    private static final float MEANDER_MIN_AMPLITUDE_M = 78.0f;
-    private static final float MEANDER_SPACE_FRACTION = 0.42f;
-    /** Meander wavelength as a multiple of amplitude; the noise bands are blended to match it. */
-    // [river-redo] 4.4 -> 5.75: bend-crest radius goes 1.18 W -> 2.0 W (natural stable rivers 2-3 W).
-    private static final float MEANDER_ASPECT = 5.75f;
-    // [river-redo] fourth band 6480 m so large-river wavelengths (aspect x amplitude) stay supported.
-    private static final float[] MEANDER_BAND_M = {240.0f, 720.0f, 2160.0f, 6480.0f};
-    private static final long[] MEANDER_BAND_SALT = {0x51DEL, 0x51DFL, 0x51E0L, 0x51E1L};
     /** A meander offset stops where the ground climbs this much above the channel cell. */
     private static final float MEANDER_CLIMB_M = 3.0f;
     /** Flow direction for the perpendicular is taken this far downstream, in metres. */
@@ -718,13 +708,13 @@ public final class FluvialRiverNetwork {
      * the channel; the width it loses comes back as depth. Rivers stop being wider than the
      * gorge they sit in, and gorges get correspondingly deep.</p>
      *
-     * <p>Meanders: the centre is pushed perpendicular to the flow by three noise bands whose
-     * wavelengths bracket {@link #MEANDER_ASPECT} times the amplitude, the amplitude being
-     * {@link #MEANDER_AMPLITUDE_WIDTHS} channel widths capped at {@link #MEANDER_SPACE_FRACTION}
-     * of the valley floor. The offset is then walked cell by cell and cut where the ground
-     * climbs {@link #MEANDER_CLIMB_M}: floodplain rivers wind, canyon rivers stay put. The noise
-     * is keyed by world position, so a reach shared by two analysis windows offsets the same
-     * way in both.</p>
+     * <p>Meanders: wavelength follows Leopold scaling (lambda = river.meander_wavelength_widths x W)
+     * and amplitude is min(river.meander_amplitude_widths x W, river.meander_valley_fraction x valley
+     * floor), capped in physical metres before the display K stretch. The centre is pushed
+     * perpendicular by one value-noise walk at that wavelength - keyed by world position, so a reach
+     * shared by two analysis windows offsets the same way in both - then walked cell by cell and
+     * cut where the ground climbs {@link #MEANDER_CLIMB_M}: floodplain rivers wind, canyon rivers
+     * stay put. Wavelengths below river.meander_min_wavelength_px pixels run straight.</p>
      */
     private static ReachShape shapeReaches(long seed, int i0, int j0, float[] reference, int[] downstream,
                                            float[] accumulation, boolean[] visible, int[] channelCells,
@@ -735,12 +725,6 @@ public final class FluvialRiverNetwork {
         int tangentSteps = Math.max(2, Math.min(24, Math.round(TANGENT_REACH_M / metres)));
         // [river-redo] scale hoist removed: the confinement floor converts via metres directly.
         int scanPx = Math.max(2, Math.min(48, Math.round(VALLEY_FLOOR_SCAN_M / metres)));
-        float[] bandPx = new float[MEANDER_BAND_M.length];
-        float[] bandLog = new float[MEANDER_BAND_M.length];
-        for (int k = 0; k < bandPx.length; k++) {
-            bandPx[k] = MEANDER_BAND_M[k] / metres;
-            bandLog[k] = (float) (Math.log(MEANDER_BAND_M[k]) / Math.log(2.0));
-        }
 
         // Everything below is indexed by channel position, and the reach links are position
         // links, so along-reach smoothing walks short arrays rather than the grid.
@@ -766,7 +750,6 @@ public final class FluvialRiverNetwork {
         float[] tangentR = new float[count];
         float[] tangentC = new float[count];
         float[] floorRaw = new float[count];
-        float[][] bandNoise = new float[MEANDER_BAND_M.length][count];
         HydrologyParallel.forEachTask(count, position -> {
             int idx = channelCells[position];
             int row = idx / width;
@@ -815,10 +798,6 @@ public final class FluvialRiverNetwork {
             int right = scanValleySide(reference, centreRow, centreCol, perpRow, perpCol, ground,
                     VALLEY_FLOOR_RISE_M, scanPx, height, width);
             floorRaw[position] = 1.0f + left + right;
-            for (int k = 0; k < bandPx.length; k++) {
-                bandNoise[k][position] = smoothValueNoise(seed ^ MEANDER_BAND_SALT[k],
-                        i0 + centreRow, j0 + centreCol, bandPx[k]);
-            }
         });
 
         // A valley's width is a property of the reach, not of one cell's scan.
@@ -828,6 +807,12 @@ public final class FluvialRiverNetwork {
         float[] boost = new float[n];
         float[] loadOut = new float[n];
         float[] offset = new float[count];
+        // [v28-meander-spectrum] meander config is read once per shaping pass, not per channel
+        // cell: the config getters are synchronized Properties lookups, and this loop runs per cell.
+        float meanderLambdaWidths = TerrainDiffusionConfig.meanderWavelengthWidths();
+        float meanderAmpWidths = TerrainDiffusionConfig.meanderAmplitudeWidths();
+        float meanderValleyFraction = TerrainDiffusionConfig.meanderValleyFraction();
+        int meanderMinWavelengthPx = TerrainDiffusionConfig.meanderMinWavelengthPx();
         HydrologyParallel.forEachTask(count, position -> {
             int idx = channelCells[position];
             loadOut[idx] = normalizedLoad(accumulation[idx]);
@@ -837,30 +822,39 @@ public final class FluvialRiverNetwork {
             confined[idx] = used;
             boost[idx] = Math.min(MAX_CONFINEMENT_DEPTH_BOOST, (float) Math.sqrt(wanted / Math.max(used, 1e-3f)));
 
-            float widthM = 2.0f * used * metres;
-            // [v26-meander-k 2026-12-11] the amplitude stretches with K the way the stamped width does:
-            // meandering is display geometry. Without the stretch the wavelength-to-width ratio collapses
-            // (449 m of wavelength against a K-magnified bank: 1.6 widths -> dense small-angle wriggle,
-            // scalloped bracket banks). The valley cap below stays in pixel terms, so at K > 1 it reads as
-            // a display-domain ceiling: the stretched belt may not outgrow the real valley. K=1: identity.
-            float amplitudeM = Math.max(MEANDER_MIN_AMPLITUDE_M, MEANDER_AMPLITUDE_WIDTHS * widthM) * widthExaggeration;
-            amplitudeM = Math.min(amplitudeM, MEANDER_SPACE_FRACTION * floorPx[position] * metres);
-            float offsetPx = 0.0f;
-            if (amplitudeM > 0.5f * metres) {
-                float wavelengthLog = (float) (Math.log(MEANDER_ASPECT * amplitudeM) / Math.log(2.0));
-                float weightSum = 0.0f;
-                float mixed = 0.0f;
-                for (int k = 0; k < bandPx.length; k++) {
-                    float weight = Math.max(0.0f, 1.0f - Math.abs(wavelengthLog - bandLog[k]) / 1.585f);
-                    if (weight <= 0.0f) continue;
-                    mixed += weight * bandNoise[k][position];
-                    weightSum += weight;
-                }
-                if (weightSum > 0.0f) offsetPx = (amplitudeM / metres) * (mixed / weightSum);
-            }
-            // Walk the offset and stop where the valley side rises.
+            // [v28-meander-spectrum 2026-12-11] meander shape rebuilt on two physical laws:
+            // wavelength lambda = meanderWavelengthWidths x W (Leopold scaling, config
+            // river.meander_wavelength_widths), amplitude A = min(meanderAmplitudeWidths x W,
+            // meanderValleyFraction x valley floor) (config river.meander_amplitude_widths /
+            // river.meander_valley_fraction). At A = 1.6 W the bend radius R = lambda^2 / (4 pi^2 A)
+            // ~= 2 W and sinuosity ~= 1.36, both inside the natural range. The old design welded
+            // lambda = 5.75 x A, so when the valley cap clamped A the wavelength shrank with it
+            // (real rivers keep lambda and lose amplitude instead), and every confined trunk
+            // meandered with a bend radius below its own width - the "colon" symptom.
+            // v27 cap-before-K order keeps the physical-belt semantics; the five fixed noise
+            // bands and their log-blended mixture are retired with the old law.
             int row = idx / width;
             int col = idx - row * width;
+            float widthM = 2.0f * used * metres;
+            float physicalAmpM = Math.min(
+                    meanderAmpWidths * widthM,
+                    meanderValleyFraction * floorPx[position] * metres);
+            float amplitudeM = physicalAmpM * widthExaggeration;
+            float offsetPx = 0.0f;
+            // Grid resolvability gate: a wavelength shorter than river.meander_min_wavelength_px
+            // pixels cannot be drawn on this grid, so the reach runs straight - small streams
+            // stay honest instead of aliasing into wriggle. With lambda following W the gate
+            // adapts automatically to every world scale.
+            float wavelengthPx = meanderLambdaWidths * widthM * widthExaggeration / metres;
+            if (amplitudeM > 0.5f * metres && wavelengthPx >= meanderMinWavelengthPx) {
+                // Direct per-reach sampling: lambda varies slowly along the reach (W follows the
+                // slow A^0.4 width law), so u = pos / lambda walks the same smooth value-noise
+                // lattice in both analysis windows - seamless and cross-window deterministic, the
+                // W-invariance the old band mix relied on, now without the band table.
+                offsetPx = (amplitudeM / metres) * smoothValueNoise(seed,
+                        i0 + row + 0.5f, j0 + col + 0.5f, wavelengthPx);
+            }
+            // Walk the offset and stop where the valley side rises.
             float perpRow = -tangentC[position];
             float perpCol = tangentR[position];
             float sign = offsetPx < 0.0f ? -1.0f : 1.0f;
@@ -1132,23 +1126,6 @@ public final class FluvialRiverNetwork {
             targetCol = swap;
         }
 
-        for (int position = 0; position < channelCount; position++) {
-            int idx = channelCells[position];
-            int down = downstream[idx];
-            if (down < 0 || !visible[down]) continue;
-            float dr = sourceRow[down] - sourceRow[idx];
-            float dc = sourceCol[down] - sourceCol[idx];
-            float inverseLength = invLength(dr, dc);
-            if (inverseLength <= 0.0f) continue;
-            float slope = Math.max(channelSlope(surface, idx, down, width, pixelSizeM),
-                    localTerrainSlope(surface, idx, height, width, pixelSizeM));
-            float amplitude = 0.34f * (1.0f - smoothRange(0.0008f, 0.018f, slope));
-            amplitude *= 0.45f + 0.55f * (1.0f - clamp01(accumulation[idx] / 8.0f));
-            float noise = smoothValueNoise(seed, i0 + sourceRow[idx], j0 + sourceCol[idx], 10.0f);
-            float row = sourceRow[idx] - dc * inverseLength * noise * amplitude;
-            float col = sourceCol[idx] + dr * inverseLength * noise * amplitude;
-            setClampedCenter(sourceRow, sourceCol, idx, row, col, offsetRow, offsetCol, height, width);
-        }
 
         // After three passes targetRow/targetCol are the unused pair, so reuse them as tangents.
         Arrays.fill(targetRow, 0.0f);
@@ -1391,19 +1368,6 @@ public final class FluvialRiverNetwork {
         return Math.max(0.00005f, (surface[idx] - surface[down]) / distanceM);
     }
 
-    private static float localTerrainSlope(float[] surface, int idx, int height, int width, float pixelSizeM) {
-        int r = idx / width;
-        int c = idx - r * width;
-        float maximum = 0.0f;
-        for (int k = 0; k < 8; k++) {
-            int nr = r + DR[k];
-            int nc = c + DC[k];
-            if (nr < 0 || nr >= height || nc < 0 || nc >= width) continue;
-            float distanceM = DISTANCE_PIXELS[k] * Math.max(1.0f, pixelSizeM);
-            maximum = Math.max(maximum, Math.abs(surface[idx] - surface[nr * width + nc]) / distanceM);
-        }
-        return maximum;
-    }
 
     private static float normalizedLoad(float flow) {
         return smoothRange(RILL_FLOW, MIN_VISIBLE_FLOW * 18.0f, flow);

@@ -70,6 +70,18 @@ public final class TerrainDiffusionConfig {
     /** [v24] Fallback for {@code river.depth_exaggeration}: 1.0 leaves the physical depth law untouched. */
     private static final float DEFAULT_RIVER_DEPTH_EXAGGERATION = 1.0f;
 
+    // [v28-meander-spectrum 2026-12-11] meander shape is configured per-world now: wavelength
+    // follows Leopold scaling (lambda = 11 W) and amplitude = min(1.6 W, 0.42 valley width),
+    // both stretched by display K; the five fixed noise bands are retired (FluvialRiverNetwork).
+    /** [v28] Fallback for river.meander_wavelength_widths: meander wavelength in channel widths (Leopold scaling). */
+    private static final float DEFAULT_MEANDER_WAVELENGTH_WIDTHS = 11.0f;
+    /** [v28] Fallback for river.meander_amplitude_widths: amplitude in channel widths; 1.6 keeps bend radius ~2 W and sinuosity ~1.36. */
+    private static final float DEFAULT_MEANDER_AMPLITUDE_WIDTHS = 1.6f;
+    /** [v28] Fallback for river.meander_valley_fraction: the meander belt share of the valley floor. */
+    private static final float DEFAULT_MEANDER_VALLEY_FRACTION = 0.42f;
+    /** [v28] Fallback for river.meander_min_wavelength_px: a wavelength shorter than this many pixels cannot be resolved on the grid, and the reach runs straight. */
+    private static final int DEFAULT_MEANDER_MIN_WAVELENGTH_PX = 8;
+
     static {
         loadDefaults();
         Path configPath = resolveConfigPath();
@@ -565,6 +577,33 @@ public final class TerrainDiffusionConfig {
      */
     public static float riverDepthExaggeration() {
         return readFloatInRange("river.depth_exaggeration", DEFAULT_RIVER_DEPTH_EXAGGERATION, 0.1f, 100.0f);
+    }
+
+    /**
+     * [v28] Meander wavelength in channel widths. Leopold scaling: lambda = this x W,
+     * stretched by display K together with the amplitude so the wavelength-to-width ratio survives magnification.
+     */
+    public static float meanderWavelengthWidths() {
+        return readFloatInRange("river.meander_wavelength_widths", DEFAULT_MEANDER_WAVELENGTH_WIDTHS, 2.0f, 100.0f);
+    }
+
+    /**
+     * [v28] Meander amplitude in channel widths. 1.6 keeps bend radius ~2 W and sinuosity ~1.36;
+     * the belt is still capped at the valley fraction, so confined rivers wind gently.
+     */
+    public static float meanderAmplitudeWidths() {
+        return readFloatInRange("river.meander_amplitude_widths", DEFAULT_MEANDER_AMPLITUDE_WIDTHS, 0.0f, 100.0f);
+    }
+
+    /** [v28] The meander belt share of the valley floor. */
+    public static float meanderValleyFraction() {
+        return readFloatInRange("river.meander_valley_fraction", DEFAULT_MEANDER_VALLEY_FRACTION, 0.05f, 1.0f);
+    }
+
+    /** [v28] Wavelengths shorter than this many pixels run straight (unresolvable on the grid). */
+    public static int meanderMinWavelengthPx() {
+        int configured = readInt("river.meander_min_wavelength_px", DEFAULT_MEANDER_MIN_WAVELENGTH_PX);
+        return Math.max(2, Math.min(100, configured));
     }
     private static void loadDefaults() {
         boolean loadedFromResource = false;

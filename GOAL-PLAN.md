@@ -359,3 +359,36 @@ max 指令"干,提交随便"。17 处编辑分两批落地(首批 PowerShell @()
 上游水文长期失真(恒宽恒深/无小河/胶囊岸)。fork 内重写河流物理律(Leopold-Maddock 宽律 + Manning 宽深比), v18~v24 多轮迭代后落地显示层双旋钮: river.width_exaggeration(宽 K) 与 river.depth_exaggeration(深 G, v24 新增, 独立可调)。缓存身份三层含 K/G, 改值自动换盘。配置回填机制 backfillMissingKeys() 让老用户零手动迁移。
 现状: 代码+构建+部署(TEST 实例 230.1.4.0)全链毕, 待游戏内实测。v25(坡度源修复+校准日志+缓存身份升 25, 6f2a9ae)见 RIVER-REDO.md 尾段。
 深读: HYDROLOGY.md(机制全景) / RIVER-REDO.md(施工案卷全程)。
+## [v28-meander-redo 2026-12-11] 河曲频谱重构（大肠褶皱根因修复）
+
+### 根因
+λ=5.75A 焊死 ⇒ R=0.837A；谷宽扫描上限 480m×2 ⇒ 谷宽≤990m ⇒ A 钳位 416m ⇒
+W>173m 的河无条件被钳 ⇒ W=1000m 时 R=350m=0.35W（弯道半径小于河宽 = 大肠褶皱）。
+钳位河按焊死律波长等比例缩（现实是被谷地挤窄时波长不变幅度变小）。
+辅助病因: 五档频段混合窗泄漏（240m 档 8px 分量当载波）+ climb 3m 钳在非平坦地形切 patch
++ 第二套 0.34px 高频位移噪声叠加。
+
+### 解法（物理定律 + 尺度分离）
+- λ = 11×W×K（Leopold 尺律, 配置 river.meander_wavelength_widths=11.0）
+- A = min(1.6×W, 0.42×谷宽)×K（配置 river.meander_amplitude_widths=1.6 /
+  river.meander_valley_fraction=0.42; A=1.6W 同时给 R≈2.0W 且蜿蜒度≈1.36）
+- 采样: 逐 reach 按 λ_px 直接采 smoothValueNoise（λ 沿河缓变 ⇒ u=pos/λ 光滑过格点,
+  无缝且跨窗确定），五档频段表+盐数组+1.585 混合窗退役
+- 可分辨门: λ_px < 8 ⇒ A→0（配置 river.meander_min_wavelength_px, 亚像素小河诚实拉直）
+- K 同时进 λ 和 A（相似放大语义, v26 意图保持）
+- 删: MEANDER_ASPECT / 五档频段+盐+混合窗 / 78m 幅度地板 / 第二套 0.34px 噪声段
+- 留: climb 3m 谷壁钳 / smoothAlongReach / Hermite 冲压管线（0.2px 步长已过采样,
+  括号河岸嫌疑已排除）
+
+### 涉及文件
+- FluvialRiverNetwork.java: 常量区删改 + shapeReaches offset 生成段重写 + localTerrainSlope/第二套噪声段死码清理 + meander 配置 hoist 出热循环
+- TerrainDiffusionConfig.java: 4 个新配置项 + 读取方法
+- HydrologyProvider.java: 缓存身份三件套 — TileKey 扩 4 meander 字段 / ALGORITHM_VERSION 27->28 / DISK_FORMAT 5->6 (盘头读写校验+写入各扩 4 字段, 路径加 mw-ma-mv-mm 段)
+
+### 状态
+- [x] 根因定量闭环
+- [x] 设计定稿（max 拍板 2026-12-11: 最物理解法 + 配置化）
+- [x] 事实缺口全闭（K=1.0 / pixelSizeM=30/scale / 采样步长 0.2px / 常量区全貌）
+- [x] 改码（2026-12-11: FRN 八处手术 + 配置 hoist / Config 4 项 / HP 缓存身份三件套; :common:compileJava 零错误）
+- [x] 构建 v28（buildForgeWindows exit 0; jar 8187097B, 12/11 04:30:38, @ versions\1.20.1\forge\build\libs）
+- [ ] 可视化验证（待 max 游戏内: 大河弯径 R≈2W / 蜿蜒度≈1.36 / 小河 λ_px<8 拉直 / 大肠褶皱消失; 默认 λ=11W, A=min(1.6W, 0.42谷宽)）
