@@ -430,8 +430,8 @@ tag: PokerAgent，坑，exec指令
 tag: 坑，指令格式
 <!-- END:097 -->
 <!-- ID:098 -->
-[2026-12-08] max 对 /td-explore 反馈原话: "td-explore只能固定大小一块一块看,做不到选一个大区域然后等他慢慢加载,而且界面全英文,难搞,以后优化一下吧" → 排队功能请求(非现在): ①大区域选择+渐进加载 ②界面中文化。另: terrain-diffusion-mc 配置机制——实例 properties 播种后 loadOverrides 只 putAll 不回写, 老文件键集冻结在播种日, 后续版本新增键靠代码 fallback 隐性生效(如 river.width_exaggeration, 模板 L27 有但老实例文件没有, 调它需手动加键); "加载后回写缺失键"为挂账设计决策待 max 定。
-tag: td情报，用户偏好，terrain-diffusion-mc
+[2026-12-10 v24 结] terrain-diffusion-mc 配置回填机制已落地: backfillMissingKeys()(Config, v24/230.1.3.0)—加载时把模板新增键尾部追加进已播种配置, 不动用户已有行; "加载后回写缺失键"挂账转正销案, 老用户零手动迁移。/td-explore 反馈原话(max 2026-12-08): "td-explore只能固定大小一块一块看,做不到选一个大区域然后等他慢慢加载,而且界面全英文,难搞,以后优化一下吧" → 排队功能请求(非现在): ①大区域选择+渐进加载 ②界面中文化。
+tag: td情报, terrain-diffusion-mc, 坑, 配置机制
 <!-- END:098 -->
 <!-- ID:099 -->
 [2026-12-08] hydrology 磁盘缓存机制(调河流宽度旋钮前必读): tile 按 TileKey(seed, scale, blockLowAltitudeSources, tileI, tileJ, ALGORITHM_VERSION) 落盘 gameDir\terrain-diffusion-cache\hydrology\{namespace}\v{版本}\tile-{尺寸}-halo-{边框}\seed-{种子}\scale-{缩放}\sources-{restricted|unrestricted}\{i}_{j}.tdh。river.width_exaggeration(K)不在键内——改K后同种子新世界必命中旧tile, K零参与计算(实测坑: K=4/30全无感的根因)。上游官方失效方式=手动轮换 hydrology.disk_cache.namespace 或删缓存目录(配置模板L25-26注释); ALGORITHM_VERSION bump 则全局失效(上游改算法时用,不适合给配置旋钮用)。静态配置启动时加载一次, 游戏内改文件无效。50GiB缓存里有v16~v20各代死数据,当前只认v21。根源修法(待议): TileKey加K量化值+磁盘路径加k段。
@@ -458,8 +458,8 @@ tag: PowerShell，坑，exec指令，技巧
 tag: PokerAgent, 坑, 技巧
 <!-- END:104 -->
 <!-- ID:105 -->
-[2026-12-10] v22"60格宽大河恒1格深"结案(代码逐步验毕): 非接线bug, 是v22显示层K解耦的未预见后果——K单轴放大(宽×K深×1), 物理深度在方块分辨率是亚格值→量化恒1格. 闭合算式: 视觉中心深(格)=(视觉宽-1)/(K·WDR); 米/格在生成端×metres与刻蚀端/metresPerBlock严格约掉, 缩放档s只经r影响深度. 算例(K=30,s=2,A≈680km²): 视觉宽61格, 物理宽30m, 物理深4.1m→0.27格. 视觉宽深比=K×WDR≈220=薄饼. 湖有079格帽补偿, 河深度显示端零补偿=不对称指纹. 时间线: v18全1格小溪→v21泄漏期31格峡谷(视觉反而成比例但物理污染)→v22杀泄漏薄饼显形. 修法选项已入RIVER-REDO.md待max拍板: 推荐A(G≡K两轴对称增益, 刻蚀消费端注入, 视觉横截面=物理等比放大, 61宽×8.1深), B(K^β), C(地板), D(现状). 实现前须读solveWaterLevels消费depth方式定注入点; 刻蚀上限6·scale格需核对(s=1时6<8.1截平). 实例K推断30/缩放档推断2, 均待max亲口确认.
-tag: terrain-diffusion-mc, 河流形态, bug根因, 架构决策
+[2026-12-10 终结] v22"60格宽大河恒1格深"案已修结: max 拍板修法 A 变体 — 不取 G≡K 单键, 而是 G 独立新键 river.depth_exaggeration(v24/230.1.3.0)。原闭合算式: 视觉中心深(格)=(视觉宽-1)/(K·WDR), 米/格在生成端与刻蚀端严格约掉; 视觉宽深比=K×WDR≈220 薄饼。v24 后视觉宽深比=(K×WDR)/G, 宽深可分别调。完整证据链与算例在 RIVER-REDO.md v22/v23/v24 段。案关。
+tag: td情报, 河流形态, bug根因, 架构决策
 <!-- END:105 -->
 <!-- ID:106 -->
 v23 落地+反案结案 2026-12-10: 刻蚀深度对齐显示增益。根因(v22病灶): v22 只乘盖章 displayRadius 宽度, 深度走纯物理链, K=30 时大河 60 宽×1 深(180:1 vs 物理 5~9:1 薄饼)。v23 修法: DetailedRiverCarver.carve() 加 displayGain(≡K=river_width_exaggeration), 床深 depthBlocks 与刻蚀上限同乘 G [079]; LocalTerrainProvider 传 riverWidthExaggeration(); 湖深链无 K 不动。commit b7fb023(代码4文件) + d849649(文档) + a57fc06(javadoc) + 468724d(bump 22→23, 缓存反案: 盘tile存carve后成品五件套, v23未bump曾致同种子逐tile命中v22旧货, 代码级实锤后bump)。
@@ -477,8 +477,8 @@ tag: td情报, terrain-diffusion-mc, 河流形态, 架构决策
 tag: td情报, terrain-diffusion-mc, 缓存, 反演, 字节码
 <!-- END:107 -->
 <!-- ID:108 -->
-2026-12-10 03:2x 拍板: max 旋钮家族愿景(世界气候纪元控制面板) + scope A。家族 = 显示层 river.width_exaggeration K(宽, 已有) + river.depth_exaggeration G(深, 新) + 源头层有效降水/径流乘数(管量级/河网密度/湖, 接入点未定, 累积量生成链藏 CoarseDrainageProvider 待挖, 降水目前只见 BiomeCandidateFilterCalculator 群系侧通道) + 纪元层全局温度/海拔乘数(冰河期/大洪水世界)。max 原话: "本来也不是要他一定这么宽一定这么深,反正别的不用管"; "想了一下,这个好像没法计算出来,只能搞配置值"。决策: scope A=本轮只落 K+G, 源头/纪元后续轮点亮; G 模板默认 1.0, max 实例写 5.0(他河物理深1.5m→7.7格); loadOverrides 缺键回填=做(挂账 L276 转正, 手术式尾部追加不动用户已有内容); 占位死键=不做(我反悔: 死旋钮隐性错误源+回填落地后无意义), 路线图记 RIVER-REDO.md。v24 施工要点: DRC displayGain→depthGain(床深+切深帽同乘G), LTP 传 riverDepthExaggeration(), 缓存身份三层(TileKey/盘头/盘路径)加G 照 v22 给 K 的作业, DISK_FORMAT 4→5, ALGORITHM_VERSION 23→24, 模板+Config 加键, gradle 版本 bump。max 授权全管线(写码→构建→部署→commit), 测试轮归 max。关键风险位: G 不进缓存身份=换G不轮缓存的静默毒数据(同 v23 未 bump 病)。
-tag: td情报, 河流形态, 架构决策
+[2026-12-10 v24 落地终态] max 旋钮家族愿景(世界气候纪元控制面板)第一块已落地: 显示层 K(宽, river.width_exaggeration)+G(深, river.depth_exaggeration) = v24, commit 110ecb4, 230.1.3.0, ALGO 24/FORMAT 5, G 三层缓存身份。源头层(有效降水/径流乘数, 累积量生成链藏 CoarseDrainageProvider 待挖)+纪元层(全局温度/海拔乘数)未做, 将来轮。backfillMissingKeys() 已落地(模板新键自动尾部追加老配置, 老用户零手动迁移)。max 原话: "本来也不是要他一定这么宽一定这么深,反正别的不用管"; "想了一下,这个好像没法计算出来,只能搞配置值"。实测归 max(新世界大河宽深比, K=30/G=5)。
+tag: td情报, 河流形态, 架构决策, 当前任务
 <!-- END:108 -->
 <!-- ID:109 -->
 2026-12-10 实证: PokerAgent exec 通道里 PowerShell 多行 here-string(@'...'@)的行间换行是 LF, 而 Windows 仓库文件普遍 CRLF, [IO.File]::ReadAllText + Contains() 多行匹配逐字符比对必 FAIL; 同一脚本内单行匹配全 OK, 多行块全灭, 规律即诊断信号。修法: Edit 函数换行自适应——先探测文本含 "`r`n" 决定目标风格, 把 old/new 先 .Replace("`r`n","`n") 抹平再 .Replace("`n", 目标风格) 重组, 加"已应用则 SKIP"幂等保护。反向坑: 写入文件的多行新块以 LF 注入 CRLF 文件形成混合换行(功能无碍但污染), 收尾对混合文件统一 .Replace("`r`n","`n").Replace("`n","`r`n") 归一。v22 时代的"缩进抄件翻车"同族教训的另一面: 原子替换前取全宽精确行 + 现在再加换行自适应, 两者齐备才能闭眼写多行替换。

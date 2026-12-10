@@ -351,3 +351,11 @@ max 指令"干,提交随便"。17 处编辑分两批落地(首批 PowerShell @()
 设计: 病灶统一读法 = 按 s1 基准格的常量, 出口乘 scale (=30/metres, s1 档恰为 1.0f, IEEE 乘 1.0 位级恒等, s1 世界输出逐字节不变有数学背书); freeboard 用乘 nativeResolution() 等价式 (竖直 s1 基准格 x 30m 物理恒定); 物理米制臂 (谷宽/蜿蜒/米制 cap) 零改动。判定不修: RIVER_BIOME_DILATION (quart 采样网格适配) / 栅格保真量 / 网格容差, 理由见 SCALE-CHECKLIST.md。
 构建史: 三次尝试 -- 根目录跑 compileJava 报 Task not found (记忆045 已文档化, 必须以 versions\1.20.1 为 cwd); 第二次 gradlew 相对路径差一层未执行 + LASTEXITCODE 残留假绿灯 (无 commit 无损害, 游离文件已清); 本次绝对路径 + 退出码与 BUILD SUCCESSFUL 双验证。
 遗留: s>1 存量世界新旧河区不对缝需发布说明; 游戏内 /td-explore 验证 s6 大河应恢复 ~960m 全宽; 门槛红字未做; push 待 max 口令。
+
+---
+
+## 河流形态重做案 (2026-12-07 ~ 12-10, RIVER-REDO)
+
+上游水文长期失真(恒宽恒深/无小河/胶囊岸)。fork 内重写河流物理律(Leopold-Maddock 宽律 + Manning 宽深比), v18~v24 多轮迭代后落地显示层双旋钮: river.width_exaggeration(宽 K) 与 river.depth_exaggeration(深 G, v24 新增, 独立可调)。缓存身份三层含 K/G, 改值自动换盘。配置回填机制 backfillMissingKeys() 让老用户零手动迁移。
+现状: 代码+构建+部署(TEST 实例 230.1.3.0)全链毕, 待游戏内实测。
+深读: HYDROLOGY.md(机制全景) / RIVER-REDO.md(施工案卷全程)。
