@@ -399,3 +399,19 @@ PowerShell 编码坑已入 [长期记忆: 110]。
 boost 恒 1.00 判决: 非 bug, 触发域未达。触发条件 = wanted > allowed (河半径被谷宽墙砍, 砍掉部分按 sqrt(wanted/used) 折返深度, 帽 2x)。证据链: 本种子最大流域 87.6 km2, radiusM max 5-7m (物理全宽 10-14m), 谷底 (VALLEY_FLOOR_RISE_M=18m 平地) 随便几十米宽, 小河永远塞得进谷; 触发需万 km2 级大河撞陡窄谷 (11-08 案卷 "泰晤士级 wanted 60px"), 差两个数量级。代码健康: L835 river-redo 注释明示单位语义, L838 算式接线正确。本案不修。
 
 观察项 (不动): depthM med 大量贴 0.300 地板 (小流域物理深 < 0.3m 被地板顶起, max 实测未报异常); radiusM min 恒 0.750 = MIN_CHANNEL_RADIUS_M 设计地板。WDR 三常数重标定降级: 真坡下现行常数产出 wdr med 7-15 已在自然区间, 重标定必要性存疑。
+
+## v28 施工记录: 河曲频谱重构 (2026-12-11)
+
+根因: λ=5.75A 焊死 (R=0.837A), 谷宽扫描上限 480m×2 → 谷宽≤990m → A 钳位 416m → W>173m 无条件被钳 → W=1000m 时 R=350m=0.35W (弯道半径小于河宽 = 大肠褶皱)。钳位河按焊死律波长等比缩 (现实是被谷地挤窄时波长不变幅度变小)。辅助病因: 五档频段混合窗泄漏 (240m 档 8px 分量当载波) + 第二套 0.34px 高频位移噪声段 + localTerrainSlope 死码。
+
+改动 (commit e2b1b64, 7 文件 +258/-212):
+- FluvialRiverNetwork: 常量区六项删除 (MEANDER_ASPECT/五档频段+盐/78m 地板) + shapeReaches offset 生成段重写 (λ=11W Leopold 尺律直采 smoothValueNoise, 可分辨门 λ_px<8 拉直, A=min(1.6W, 0.42谷宽)×K) + 第二套噪声段/localTerrainSlope 死码清理 + meander 四配置 hoist 出热循环 (Properties 同步查表 × 并行 cell 循环)
+- TerrainDiffusionConfig: 四新键 river.meander_wavelength_widths=11.0 / river.meander_amplitude_widths=1.6 / river.meander_valley_fraction=0.42 / river.meander_min_wavelength_px=8
+- HydrologyProvider: 缓存身份三件套 — TileKey 扩 4 meander 字段 (record equals 自动携带) / ALGORITHM_VERSION 27→28 / DISK_FORMAT 5→6 (盘头读写校验+写入各扩 4 字段, diskPath 加 mw-ma-mv-mm 目录段)
+- 版本 230.1.4.0 沿用 (v27 未发布, 直接 v28)
+
+构建: 顺 — :common:compileJava 43s 零错误, buildForgeWindows exit 0 (jar 8187097B, 20261211043005)。零网络折, 与 v25 五折对照鲜明 (网络健康 + 依赖 up-to-date)。
+
+部署: TEST 实例 mods 现 v28 (20261211043005); v27 (20261211004150) 锚 .bak-prev。缓存零清 — ALGO 27→28 自动换目录 (旧盘惰性滞留不删); 四新配置键靠 backfillMissingKeys 自播种, 实例 config 零手动改动。
+
+预期 (K=1, 默认参数): 大河弯径 R≈2W / 蜿蜒度≈1.36; 钳位河 λ 不随谷缩水 (褶皱形态消失); 小河 λ_px<8 诚实拉直 (无 8px 蠕动) ; A=1.6W 时 R=λ²/(4π²A)≈2W 数学背书。实测归 max。
