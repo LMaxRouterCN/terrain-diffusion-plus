@@ -115,7 +115,7 @@ public final class LocalTerrainProvider {
         public final short[][] heightmap;
         public final short[][] biomeIndexes;
         public final short[][] riverWater;
-        /** Water surface in model elevation metres; convert with HeightConverter before block placement. */
+        /** Water surface in eighths of a model metre (v30 format 7); floor with >> 3 for legacy whole-metre block placement. */
         public final short[][] riverWaterSurface;
         /** Snow layer count per cell (1 = vanilla's single layer), or null when unknown. */
         public final byte[][] snowLayers;
@@ -1097,11 +1097,15 @@ public final class LocalTerrainProvider {
                 int sourceIndex = sourceOffset + col;
                 int targetIndex = targetOffset + col;
                 compactElevation[targetIndex] = clampTerrainElevationToShort(coreElevation[targetIndex]);
-                compactWaterMask[targetIndex] = FluvialRiverNetwork.encodeWaterMask(
-                        channelProfile[sourceIndex], channelLoad[sourceIndex], lakeDepth[sourceIndex]);
+                int mask = Byte.toUnsignedInt(FluvialRiverNetwork.encodeWaterMask(
+                        channelProfile[sourceIndex], channelLoad[sourceIndex], lakeDepth[sourceIndex]));
+                compactWaterMask[targetIndex] = (byte) mask;
                 float surface = waterSurface[sourceIndex];
+                // [v30-disk-format-7] the water surface persists in eighths of a model metre
+                // (0.125 m): whole-metre storage quantised every max-merged level into a
+                // one-metre step at the consumer, and this loop is the single encoding site.
                 compactWaterSurface[targetIndex] = Float.isFinite(surface)
-                        ? clampWaterElevationToShort(surface)
+                        ? clampWaterElevationEighthsToShort(surface)
                         : HeightmapData.NO_FLUVIAL_WATER;
                 // Plane 0 of the cropped climate is the mean annual temperature at this cell.
                 compactSnow[targetIndex] = coreClimate != null
@@ -1389,7 +1393,8 @@ public final class LocalTerrainProvider {
         float[] out = new float[values.length];
         HydrologyParallel.forEachIndex(0, values.length, index -> {
             short value = values[index];
-            out[index] = value == HeightmapData.NO_FLUVIAL_WATER ? Float.NaN : value;
+            // [v30-disk-format-7] stored value is eighths of a metre; decode to float metres.
+            out[index] = value == HeightmapData.NO_FLUVIAL_WATER ? Float.NaN : value / 8.0f;
         });
         return out;
     }
@@ -1416,7 +1421,7 @@ public final class LocalTerrainProvider {
                 if (riverWaterSurface != null) {
                     float surface = waterSurface[idx];
                     riverWaterSurface[r][c] = Float.isFinite(surface)
-                            ? clampWaterElevationToShort(surface)
+                            ? clampWaterElevationEighthsToShort(surface) // [v30-disk-format-7] eighths, as encoded in the compact loop
                             : HeightmapData.NO_FLUVIAL_WATER;
                 }
             }
@@ -1434,8 +1439,11 @@ public final class LocalTerrainProvider {
                 Math.min(Short.MAX_VALUE, (int) Math.floor(elevation)));
     }
 
-    private static short clampWaterElevationToShort(float elevation) {
+    /** [v30-disk-format-7] Encode a water surface as eighths of a model metre (0.125 m). */
+    private static short clampWaterElevationEighthsToShort(float elevation) {
         return (short) Math.max(Short.MIN_VALUE + 1,
-                Math.min(Short.MAX_VALUE, (int) Math.floor(elevation)));
+                Math.min(Short.MAX_VALUE, Math.round(elevation * 8.0f)));
     }
+
+
 }

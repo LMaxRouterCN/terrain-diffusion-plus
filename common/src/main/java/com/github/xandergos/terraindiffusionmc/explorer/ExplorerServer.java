@@ -506,7 +506,12 @@ public final class ExplorerServer {
             for (short value : elevation) payloadBuffer.putShort(value);
             if (hasTemp) for (short value : temperature) payloadBuffer.putShort(value);
             for (int index = 0; index < cells; index++) payloadBuffer.putShort(biomeIndexes[index]);
-            for (int index = 0; index < cells; index++) payloadBuffer.putShort(waterSurface[index]);
+            // [v30-disk-format-7] the tile stores eighths of a metre; the wire protocol stays whole
+            // model metres (floor), so the front-end int16-model-metres contract is unchanged.
+            for (int index = 0; index < cells; index++) {
+                short level = waterSurface[index];
+                payloadBuffer.putShort(level == Short.MIN_VALUE ? level : (short) (level >> 3));
+            }
             payloadBuffer.put(waterMask);
             byte[] payload = payloadBuffer.array();
 

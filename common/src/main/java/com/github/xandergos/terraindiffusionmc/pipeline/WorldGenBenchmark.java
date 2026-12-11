@@ -221,9 +221,9 @@ public final class WorldGenBenchmark {
                 if (e <= 0) { red = 20; green = 40; blue = 110; }
                 int mask = tile.waterMask[i] & 0xFF;
                 if (mask > 0 && tile.waterSurface[i] != Short.MIN_VALUE) {
-                    int depth = Math.max(0, tile.waterSurface[i] - e);
+                    int depth = Math.max(0, tile.waterSurface[i] - e * 8); // [v30] eighths vs metres*8
                     float k = Math.min(1f, 0.55f + mask / 255f * 0.45f);
-                    float d = Math.min(1f, depth / 60f);
+                    float d = Math.min(1f, depth / 480f); // [v30] 60 m expressed in eighths
                     red = Math.round(red * (1 - k) + (30 - 20 * d) * k);
                     green = Math.round(green * (1 - k) + (120 - 70 * d) * k);
                     blue = Math.round(blue * (1 - k) + (230 - 60 * d) * k);

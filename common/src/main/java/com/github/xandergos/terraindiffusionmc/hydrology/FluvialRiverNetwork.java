@@ -211,6 +211,10 @@ public final class FluvialRiverNetwork {
                 j0, i0, n, millis(t0, t1), millis(t1, t2), millis(t2, t3), millis(t3, t4), millis(t4, t5),
                 millis(t0, t5));
 
+        // [v30-level-merge] one gentle 3x3 low-pass over the stamped surface (centre 0.5,
+        // neighbourhood mean 0.5, wet cells only) so max-merged levels of overlapping stamps
+        // ramp into each other instead of meeting in a one-metre wall.
+        smoothWaterSurface(profile, waterSurface, height, width);
         return new RiverTopology(profile, load, lake, waterSurface, valleyInfluence, depthBoost, channelRadius, channelDepth, height, width);
     }
 
@@ -1235,6 +1239,38 @@ public final class FluvialRiverNetwork {
         }
     }
 
+    /** 8-neighbour row offsets for the water-surface low-pass. */
+    private static final int[] WET_PASS_DR = {-1, -1, -1, 0, 0, 1, 1, 1};
+    /** 8-neighbour column offsets for the water-surface low-pass. */
+    private static final int[] WET_PASS_DC = {-1, 0, 1, -1, 1, -1, 0, 1};
+
+    /**
+     * [v30-level-merge] One 3x3 low-pass over the stamped water surface: each wet cell keeps
+     * half its own level and takes half the mean of its finite wet neighbours, so overlapping
+     * stamps' levels ramp into each other instead of meeting in a one-metre wall. Reads from a
+     * snapshot, so rows stay independent under HydrologyParallel (deterministic).
+     */
+    private static void smoothWaterSurface(float[] profile, float[] waterSurface, int height, int width) {
+        float[] source = waterSurface.clone();
+        HydrologyParallel.forEachRow(1, height - 1, width, r -> {
+            for (int c = 1; c < width - 1; c++) {
+                int idx = r * width + c;
+                if (profile[idx] <= 0.0f || !Float.isFinite(source[idx])) continue;
+                float sum = 0.0f;
+                int count = 0;
+                for (int k = 0; k < 8; k++) {
+                    float neighbour = source[(r + WET_PASS_DR[k]) * width + c + WET_PASS_DC[k]];
+                    if (Float.isFinite(neighbour)) {
+                        sum += neighbour;
+                        count++;
+                    }
+                }
+                if (count == 0) continue;
+                waterSurface[idx] = 0.5f * source[idx] + 0.5f * (sum / count);
+            }
+        });
+    }
+
     private static void updateChannelCell(int target, float section, float normalizedLoad, float surface,
                                           float boost, float radius, float depth, float valleyValue,
                                           float[] profile, float[] load, float[] waterSurface,
@@ -1255,8 +1291,15 @@ public final class FluvialRiverNetwork {
         load[target] = Math.max(load[target], normalizedLoad);
         if (strongerSection || exactTieWithLowerSurface) {
             profile[target] = section;
-            waterSurface[target] = surface;
             depthBoost[target] = boost;
+        }
+        // [v30-level-merge] the water surface no longer follows the section winner: it takes the
+        // running max on its own, so a stronger-but-lower trunk stamp cannot knock a tributary's
+        // higher level down a whole metre in one step (the cross-channel water wall). Max-merge
+        // is commutative, so thread-schedule determinism is preserved.
+        if (Float.isFinite(surface)
+                && (!Float.isFinite(waterSurface[target]) || surface > waterSurface[target])) {
+            waterSurface[target] = surface;
         }
     }
 
