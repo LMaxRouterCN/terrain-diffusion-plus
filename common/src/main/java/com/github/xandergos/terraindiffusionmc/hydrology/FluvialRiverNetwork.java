@@ -69,7 +69,9 @@ public final class FluvialRiverNetwork {
     private static final float CONFINEMENT_FRACTION = 0.72f;
     /** Width lost to confinement comes back as depth, up to this factor. */
     private static final float MAX_CONFINEMENT_DEPTH_BOOST = 2.0f;
-    /** A meander offset stops where the ground climbs this much above the channel cell. */
+    /** A meander offset stops where the ground climbs this much above the channel cell.
+ * [v29-display-climb 2026-12-11] the use site multiplies this by the width exaggeration (K),
+ * so the gate scales into display space together with the amplitude it bounds. */
     private static final float MEANDER_CLIMB_M = 3.0f;
     /** Flow direction for the perpendicular is taken this far downstream, in metres. */
     private static final float TANGENT_REACH_M = 240.0f;
@@ -858,8 +860,13 @@ public final class FluvialRiverNetwork {
             float perpRow = -tangentC[position];
             float perpCol = tangentR[position];
             float sign = offsetPx < 0.0f ? -1.0f : 1.0f;
+            // [v29-display-climb 2026-12-11] the climb gate scales into display space with the offset it
+            // bounds: the demanded amplitude above is physicalAmpM x widthExaggeration, so the wall that
+            // stops it must be K-times higher. A physical-only 3 m gate cut every display river's
+            // kilometre-scale demand back to the valley floor - the 'no visible effect' root cause,
+            // common to v26/v27/v28, which fixed lambda/amplitude but never this gate. K=1: identical.
             int reach = scanValleySide(reference, row + 0.5f, col + 0.5f, sign * perpRow, sign * perpCol,
-                    reference[idx], MEANDER_CLIMB_M, (int) Math.floor(Math.abs(offsetPx)), height, width);
+                    reference[idx], MEANDER_CLIMB_M * widthExaggeration, (int) Math.floor(Math.abs(offsetPx)), height, width);
             offset[position] = sign * Math.min(Math.abs(offsetPx), reach);
         });
         // Where the valley wall cut an offset short, its neighbours along the reach ease into it
