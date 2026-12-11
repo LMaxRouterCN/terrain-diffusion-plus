@@ -999,6 +999,16 @@ public final class LocalTerrainProvider {
         pipeline.clearCaches();
     }
 
+    /** [v30-belt-gate] Minimum stamped depth above the carved bed (model metres) for a cell to still carry water. */
+    private static final float MIN_RENDERABLE_WATER_DEPTH_M = 0.5f;
+
+    /**
+     * [v30-belt-gate] Mask level at or above which a cell counts as the channel proper rather
+     * than stamping fringe: encodeWaterMask() gives a full-profile, zero-load cell exactly
+     * 0.55 * 255 = 140. Fringe cells below it keep water only when genuinely deep.
+     */
+    private static final int MIN_IN_CHANNEL_MASK = 140;
+
     /** Generate exactly one fixed hydrology tile, including its fixed analysis halo. */
     private HydrologyProvider.HydrologyTile computeHydrologyTile(
             int coreI0, int coreJ0, int coreSize, int halo, int scale,
@@ -1101,10 +1111,16 @@ public final class LocalTerrainProvider {
                         channelProfile[sourceIndex], channelLoad[sourceIndex], lakeDepth[sourceIndex]));
                 compactWaterMask[targetIndex] = (byte) mask;
                 float surface = waterSurface[sourceIndex];
-                // [v30-disk-format-7] the water surface persists in eighths of a model metre
-                // (0.125 m): whole-metre storage quantised every max-merged level into a
-                // one-metre step at the consumer, and this loop is the single encoding site.
-                compactWaterSurface[targetIndex] = Float.isFinite(surface)
+                // [v30-belt-gate] a cell whose stamped level barely clears its own carved bed
+                // (less than MIN_RENDERABLE_WATER_DEPTH_M) while its mask is stamping fringe
+                // rather than channel proper carries no renderable water: it is the wet belt
+                // around the channel, not the channel. Sentinelling it here fixes the game,
+                // the forge heightmap and explorer detail_raw at once; the PNG tint keeps its
+                // gradient semantics.
+                boolean wetFilm = Float.isFinite(surface)
+                        && surface - coreElevation[targetIndex] < MIN_RENDERABLE_WATER_DEPTH_M
+                        && mask < MIN_IN_CHANNEL_MASK;
+                compactWaterSurface[targetIndex] = Float.isFinite(surface) && !wetFilm
                         ? clampWaterElevationEighthsToShort(surface)
                         : HeightmapData.NO_FLUVIAL_WATER;
                 // Plane 0 of the cropped climate is the mean annual temperature at this cell.

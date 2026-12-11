@@ -38,8 +38,9 @@ public final class TerrainDiffusionRiverDecorator {
                 int dataZ = localZ + 1;
                 int dataX = localX + 1;
                 int strength = data.riverWater[dataZ][dataX];
-                short surfaceMetres = data.riverWaterSurface[dataZ][dataX];
-                if (strength < MIN_WATER_MASK || surfaceMetres == HeightmapData.NO_FLUVIAL_WATER) continue;
+                short surfaceEighths = data.riverWaterSurface[dataZ][dataX]; // [v30] eighths of a model metre
+                if (strength < MIN_WATER_MASK || surfaceEighths == HeightmapData.NO_FLUVIAL_WATER) continue;
+                short surfaceMetres = (short) (surfaceEighths >> 3); // [v30] floor back to legacy whole metres
                 short bedMetres = data.heightmap[dataZ][dataX];
                 if (surfaceMetres < bedMetres) continue;
 
