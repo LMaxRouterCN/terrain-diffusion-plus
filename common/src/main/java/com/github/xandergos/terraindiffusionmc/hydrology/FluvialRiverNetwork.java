@@ -641,6 +641,15 @@ public final class FluvialRiverNetwork {
         // [v22-display-k 2026-12-09] K no longer enters radiusPixels (the physics); it is threaded to the
         // stamping entry as a display gain on the footprint only (depth stays physical).
         float widthExaggeration = TerrainDiffusionConfig.riverWidthExaggeration();
+        // [v31] bank-asymmetry parameters hoisted once per window: stampChannelPoint runs
+        // per 0.2 px sample and Properties getters are synchronized, so the four values
+        // must not be re-read per disk (the v28 comment in shapeReaches covers the same).
+        BankAsymmetry banks = new BankAsymmetry(
+                TerrainDiffusionConfig.bankOuterFraction(),
+                TerrainDiffusionConfig.bankOuterWavelengthWidths(),
+                TerrainDiffusionConfig.bankInnerFraction(),
+                TerrainDiffusionConfig.bankInnerWavelengthWidths(),
+                TerrainDiffusionConfig.meanderMinWavelengthPx());
         float metres = Math.max(1.0f, pixelSizeM);
         HydrologyParallel.forEachTask(channelCells.length, position -> {
             int idx = channelCells[position];
@@ -689,7 +698,7 @@ public final class FluvialRiverNetwork {
         HydrologyParallel.forEachTask(channelCells.length, position -> rasterizeChannelSegment(
                 channelCells[position], level, downstream, accumulation, visible, shape.radius, shape.depthBoost,
                 depth, geometry, profile, load, waterSurface, valleyInfluence, depthBoost, channelRadius, channelDepth,
-                widthExaggeration, height, width, locks));
+                widthExaggeration, height, width, locks, seed, i0, j0, banks));
         long t5 = System.nanoTime();
         int visibleCount = channelCells.length;
         LOG.info("FluvialRiverNetwork.rasterizeHermiteChannels ({}, {}) n={} visible={} phases (ms): "
@@ -819,10 +828,30 @@ public final class FluvialRiverNetwork {
         float meanderAmpWidths = TerrainDiffusionConfig.meanderAmplitudeWidths();
         float meanderValleyFraction = TerrainDiffusionConfig.meanderValleyFraction();
         int meanderMinWavelengthPx = TerrainDiffusionConfig.meanderMinWavelengthPx();
+        // [v31-three-freedom] second curvature band + width modulation configs, hoisted
+        // once per shaping pass like the v28 quartet above (synchronized Properties
+        // lookups; this loop runs per channel cell).
+        float meanderSecondLambdaWidths = TerrainDiffusionConfig.meanderSecondWavelengthWidths();
+        float meanderSecondAmpWidths = TerrainDiffusionConfig.meanderSecondAmplitudeWidths();
+        float widthModulationFraction = TerrainDiffusionConfig.riverWidthModulationFraction();
+        float widthModulationLambdaWidths = TerrainDiffusionConfig.riverWidthModulationWavelengthWidths();
         HydrologyParallel.forEachTask(count, position -> {
             int idx = channelCells[position];
             loadOut[idx] = normalizedLoad(accumulation[idx]);
             float wanted = radius[idx];
+            // [v31-three-freedom] along-reach width modulation: real bankfull width wanders
+            // ~+-15% at ~7 W because bed material and bank resistance vary locally. The
+            // multiplier applies to the wanted radius *before* the confinement clamp, so
+            // confined trunks stay clamped (their modulation dies at the valley wall) while
+            // floodplain rivers keep the full wander. The grid gate mirrors the meander gate:
+            // a wavelength under river.meander_min_wavelength_px cannot be resolved, so
+            // small streams stay honestly uniform. Lambda carries display K like the v28
+            // meander law so the wander keeps its proportions under magnification.
+            float widthModLambdaPx = widthModulationLambdaWidths * 2.0f * wanted * widthExaggeration;
+            if (widthModulationFraction > 0.0f && widthModLambdaPx >= meanderMinWavelengthPx) {
+                wanted *= 1.0f + widthModulationFraction * smoothValueNoise(seed ^ 0x2545F4914FL,
+                        i0 + (idx / width) + 0.5f, j0 + (idx % width) + 0.5f, widthModLambdaPx);
+            }
             float allowed = Math.max(MIN_CHANNEL_RADIUS_M / metres, 0.5f * CONFINEMENT_FRACTION * floorPx[position]); // [river-redo] physical floor / metres; floorPx still rides grid semantics
             float used = Math.min(wanted, allowed);
             confined[idx] = used;
@@ -859,6 +888,18 @@ public final class FluvialRiverNetwork {
                 // W-invariance the old band mix relied on, now without the band table.
                 offsetPx = (amplitudeM / metres) * smoothValueNoise(seed,
                         i0 + row + 0.5f, j0 + col + 0.5f, wavelengthPx);
+            }
+            // [v31-three-freedom] curvature spectrum second band: a shorter wavelength (~4 W)
+            // rides the same perpendicular offset chain, adding the mid-frequency curvature
+            // the single Leopold band cannot show inside one window. Its own seed keeps the
+            // noise lattice independent of the main band; the combined offset then passes
+            // the same climb gate and along-reach easing below, so confined trunks stay
+            // honest (the valley wall flattens both bands together).
+            float secondAmpM = meanderSecondAmpWidths * widthM * widthExaggeration;
+            float secondLambdaPx = meanderSecondLambdaWidths * widthM * widthExaggeration / metres;
+            if (secondAmpM > 0.5f * metres && secondLambdaPx >= meanderMinWavelengthPx) {
+                offsetPx += (secondAmpM / metres) * smoothValueNoise(seed ^ 0x5DEECE66DL,
+                        i0 + row + 0.5f, j0 + col + 0.5f, secondLambdaPx);
             }
             // Walk the offset and stop where the valley side rises.
             float perpRow = -tangentC[position];
@@ -1039,13 +1080,15 @@ public final class FluvialRiverNetwork {
             int idx, float[] surface, int[] downstream, float[] accumulation, boolean[] visible,
             float[] radius, float[] boost, float[] depth, CenterlineGeometry geometry, float[] profile, float[] load,
             float[] waterSurface, float[] valley, float[] depthBoost, float[] channelRadius, float[] channelDepth,
-            float widthExaggeration, int height, int width, Object[] locks) {
+            float widthExaggeration, int height, int width, Object[] locks,
+            long seed, int i0, int j0, BankAsymmetry banks) {
         if (!visible[idx]) return;
         int down = downstream[idx];
         if (down < 0 || !visible[down]) {
             stampChannelPoint(geometry.row()[idx], geometry.col()[idx],
                     surface[idx], accumulation[idx], radius[idx], boost[idx], depth[idx], widthExaggeration,
-                    profile, load, waterSurface, valley, depthBoost, channelRadius, channelDepth, height, width, locks);
+                    profile, load, waterSurface, valley, depthBoost, channelRadius, channelDepth, height, width, locks,
+                    seed, i0, j0, geometry.tangentRow()[idx], geometry.tangentCol()[idx], 0.0f, banks);
             return;
         }
 
@@ -1056,6 +1099,17 @@ public final class FluvialRiverNetwork {
                 geometry.row()[down] - geometry.row()[idx],
                 geometry.col()[down] - geometry.col()[idx]);
         int samples = Math.max(1, (int) Math.ceil(distance / CHANNEL_SAMPLE_STEP_PX));
+            // [v31] reach curvature sign for the bank test: cross of this cell tangent and
+            // its downstream neighbour, projected on the left normal (the same perp
+            // shapeReaches uses). curvatureCross = dt.n > 0 = left turn, centre of curvature
+            // on the +n side; the outer (cut) bank is the side away from the centre.
+            // Worked example: flow south (tR=1, tC=0) bending east (left turn, cross=+1):
+            // centre on the east side, inner bank east, outer bank west - cells with
+            // sideDot<0 (west) get the cut-bank modulation. Straight reach: cross=0,
+            // banks trade roles between reaches as they really do.
+            float curvatureCross = geometry.tangentRow()[idx] * geometry.tangentCol()[down]
+                    - geometry.tangentCol()[idx] * geometry.tangentRow()[down];
+
         for (int sample = 0; sample <= samples; sample++) {
             float t = sample / (float) samples;
             float rr = hermite(geometry.row()[idx], geometry.tangentRow()[idx],
@@ -1068,7 +1122,8 @@ public final class FluvialRiverNetwork {
             float sectionBoost = lerp(boost[idx], boost[down], t);
             float sectionDepth = lerp(depth[idx], depth[down], t);
             stampChannelPoint(rr, cc, level, flow, sectionRadius, sectionBoost, sectionDepth, widthExaggeration,
-                    profile, load, waterSurface, valley, depthBoost, channelRadius, channelDepth, height, width, locks);
+                    profile, load, waterSurface, valley, depthBoost, channelRadius, channelDepth, height, width, locks,
+                    seed, i0, j0, geometry.tangentRow()[idx], geometry.tangentCol()[idx], curvatureCross, banks);
         }
     }
 
@@ -1193,29 +1248,69 @@ public final class FluvialRiverNetwork {
         cols[idx] *= scale;
     }
 
+    /** [v31] Bank-asymmetry parameters for one stamping pass, hoisted once per window. */
+    private record BankAsymmetry(float outerFraction, float outerLambdaWidths,
+                                 float innerFraction, float innerLambdaWidths, int minWavelengthPx) {}
+
     private static void stampChannelPoint(float centerR, float centerC, float surface, float flow,
                                           float radius, float boost, float depth, float widthExaggeration, float[] profile, float[] load,
                                           float[] waterSurface, float[] valley, float[] depthBoost,
-                                          float[] channelRadius, float[] channelDepth, int height, int width, Object[] locks) {
+                                          float[] channelRadius, float[] channelDepth, int height, int width, Object[] locks,
+                                          long seed, int i0, int j0, float tangentRow, float tangentCol,
+                                          float curvatureCross, BankAsymmetry banks) {
         // [v22-display-k 2026-12-09] K widens only the stamped footprint (wet disk + valley influence band);
         // the channelRadius/channelDepth merges below keep physical values, so the depth law and the
         // water-level solver never see K (fixes the v21 depth-times-K leak).
         float displayRadius = radius * widthExaggeration;
-        float valleyRadius = displayRadius * VALLEY_INFLUENCE_RADII;
-        int minR = Math.max(0, (int) Math.floor(centerR - valleyRadius - 0.75f));
-        int maxR = Math.min(height - 1, (int) Math.ceil(centerR + valleyRadius + 0.75f));
-        int minC = Math.max(0, (int) Math.floor(centerC - valleyRadius - 0.75f));
-        int maxC = Math.min(width - 1, (int) Math.ceil(centerC + valleyRadius + 0.75f));
+        // [v31-three-freedom] two-bank asymmetry, display-only: the cut (outer) bank and
+        // the point-bar (inner) bank each carry an independent radius modulation sampled
+        // at this disk world position, so the modulation walks smoothly along the 0.2 px
+        // Hermite samples. channelRadius/channelDepth merges below keep the physical law
+        // untouched. The cut bank cuts in on a short wavelength (~2.5 W); the point-bar
+        // side slopes gently on a long one (~6 W).
+        long bankSeed = seed ^ 0x51D3D35EL;
+        float outerLambdaPx = banks.outerLambdaWidths() * 2.0f * displayRadius;
+        float innerLambdaPx = banks.innerLambdaWidths() * 2.0f * displayRadius;
+        float outerMod = banks.outerFraction() > 0.0f && outerLambdaPx >= banks.minWavelengthPx()
+                ? banks.outerFraction() * smoothValueNoise(bankSeed ^ 0x9E3779B9L, i0 + centerR, j0 + centerC, outerLambdaPx)
+                : 0.0f;
+        float innerMod = banks.innerFraction() > 0.0f && innerLambdaPx >= banks.minWavelengthPx()
+                ? banks.innerFraction() * smoothValueNoise(bankSeed ^ 0x85EBCA6BL, i0 + centerR, j0 + centerC, innerLambdaPx)
+                : 0.0f;
+        // [v31] the bank modulation can widen a disk, so the scan box takes the worst-case
+        // (outer) radius; each cell below uses its own side effective radius instead.
+        float maxBankMod = Math.max(outerMod, innerMod);
+        float scanRadius = displayRadius * (1.0f + Math.max(0.0f, maxBankMod)) * VALLEY_INFLUENCE_RADII;
+        int minR = Math.max(0, (int) Math.floor(centerR - scanRadius - 0.75f));
+        int maxR = Math.min(height - 1, (int) Math.ceil(centerR + scanRadius + 0.75f));
+        int minC = Math.max(0, (int) Math.floor(centerC - scanRadius - 0.75f));
+        int maxC = Math.min(width - 1, (int) Math.ceil(centerC + scanRadius + 0.75f));
         float normalizedLoad = normalizedLoad(flow);
         for (int r = minR; r <= maxR; r++) {
             for (int c = minC; c <= maxC; c++) {
-                float distance = hypotFloat((r + 0.5f) - centerR, (c + 0.5f) - centerC);
-                if (distance > valleyRadius + 0.50f) continue;
+                float deltaY = (r + 0.5f) - centerR;
+                float deltaX = (c + 0.5f) - centerC;
+                // [v31] which bank feeds this cell: sideDot projects the cell offset on the
+                // left normal n = (tR, -tC) - the same perp shapeReaches uses; curvatureCross
+                // (passed in) is dt.n, so its sign says which side holds the centre of
+                // curvature (the inner bank). The outer/cut bank is the side AWAY from the
+                // centre: outer <=> sideDot * curvatureCross < 0. Worked example: flow south
+                // (tR=1, tC=0) bending east (left turn, cross=+1): centre on the east side,
+                // inner bank east, outer bank west; west cells (sideDot<0) get the cut
+                // modulation. A straight reach keeps cross=0 and both banks take the gentle
+                // point-bar modulation.
+                float sideDot = deltaX * tangentRow - deltaY * tangentCol;
+                boolean outerSide = sideDot * curvatureCross < 0.0f;
+                float bankMod = outerSide ? outerMod : innerMod;
+                float effectiveRadius = displayRadius * (1.0f + bankMod);
+                float effectiveValleyRadius = effectiveRadius * VALLEY_INFLUENCE_RADII;
+                float distance = hypotFloat(deltaY, deltaX);
+                if (distance > effectiveValleyRadius + 0.50f) continue;
                 int target = r * width + c;
-                float valleyValue = smoothstep(clamp01(1.0f - distance / Math.max(0.55f, valleyRadius + 0.35f)));
+                float valleyValue = smoothstep(clamp01(1.0f - distance / Math.max(0.55f, effectiveValleyRadius + 0.35f)));
                 float section = 0.0f;
-                if (distance <= displayRadius + 0.50f) {
-                    float x = clamp01(1.0f - distance / Math.max(0.55f, displayRadius + 0.35f));
+                if (distance <= effectiveRadius + 0.50f) {
+                    float x = clamp01(1.0f - distance / Math.max(0.55f, effectiveRadius + 0.35f));
                     section = x > 0.0f ? smoothstep(x) : 0.0f;
                 }
                 // profile/load/valley only ever increase during stamping, so when this sample can

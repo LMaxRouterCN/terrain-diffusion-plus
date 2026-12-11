@@ -402,3 +402,16 @@ W>173m 的河无条件被钳 ⇒ W=1000m 时 R=350m=0.35W（弯道半径小于�
 刀3: LTP compact 湿皮带门 -- 水位贴地(surface - 刻后床高 < 0.5m)且掩码属盖章边缘(encodeWaterMask 对满profile零负载格恰给 0.55*255=140, 低于此即边缘)的格写 NO_FLUVIAL_WATER: 游戏/forge高程图/explorer raw 三端同时生效, PNG 渐变着色语义不动。满 profile 细流(掩码>=140)豁免, 保持连续细流。RiverDecorator(1.20.1/1.21.1/1.21.11)水位读 eighths, >>3 回整米再进 HeightConverter。
 
 验收(游戏内): 1) 盘岸线折线是否圆滑 2) 河道横断面水位墙是否变斜坡 3) 河周湿而未刻的水皮带是否消失 4) 源头细流是否仍连续。旧 v29 盘缓存留作对照, ALGO 30 自动走新目录。
+## v31 -- 三自由度: 曲率第二频段 / 宽度沿程调制 / 两岸不对称 (2026-12-12)
+
+授权: max "可以,那就干,都听你的"。三自由度全部按河宽 W 标度, 全部可独立关零归因。既有侦察结论: hashUnit 返回 [-1,1) 有符号, 主频 meander 偏移正负交替, 设计健康无既有 bug。
+
+刀1 曲率第二频段: shapeReaches 的 meander 偏移链加第二段独立 smoothValueNoise (λ2=4W 幅 0.4W, seed 独立), 叠加进 offsetPx 后走同一个 climb gate + smoothAlongReach(4) -- 峡谷河两频段一起被谷壁压平, 物理护栏自动继承。
+
+刀2 宽度沿程调制: wanted 半径在 confinement clamp 前乘 (1+0.15*noise(λw=7W, λ含K同v28保形)), 世界坐标采样跨窗无缝; 峡谷河 wanted 被 allowed 压死时调制自动失效 (物理正确)。深度链/盖章/物理经 confined 数组全量继承。
+
+刀3 两岸不对称: stampChannelPoint 纯显示层 -- 外/cut 岸 ±8% @2.5W 短波长切入, 内/point-bar 岸 ±5% @6W 长波缓坡, 独立 seed 独立相位。判侧 = sideDot * curvatureCross < 0 (sideDot = 格偏移对左法向 n=(tR,-tC) 的投影, cross = dt.n 即段两端切向对 n 的旋转投影; cross>0=左弯=圆心在+n侧=内岸+n侧, 外岸=背离圆心侧; 代数恒等式 dt.n = tR[i]tC[d]-tC[i]tR[d]。实审: 南流东拐为左弯, 圆心在东, 内岸东/外岸西。首版推导符号反且"复核实例"本身物理断言错(外岸误标在东), 第三遍纯代数重推定案)。物理半径/深度零污染; 包围盒按 (1+maxBankMod) 扩防静默裁切。config 以 BankAsymmetry record 在 rasterizeHermiteChannels hoist 一次穿参到 stamp。curvatureCross 每段算一次(插在 sample 循环前)。
+
+缓存身份: DISK_FORMAT 7→8, ALGO 30→31, TileKey/读校验/写盘/路径段四层照 v28 模式加 8 float (路径紧凑段 -m2..-wm..-bo..-bi..)。轮2施工脚本因 PowerShell 语句级 if 修饰符解析期死亡=零写入; 重读时抓出四个潜伏炸弹(判侧符号反/循环体span少1行悬空大括号/参数序不匹配/TileKey单行假设), 全部修正后本轮回投。
+
+验收(游戏内): 1) 窗口内岸线摆脱单一频段的均匀大弧 (λ2=4W: 默认 30m/px 下仅特大河可分辨, 大 worldScale/K 下更广可见 -- 网格分辨率物理诚实, 特此预告) 2) 河宽沿程 ±15% 起伏 (漫滩河明显, 峡谷河平直) 3) 两岸形态差异 (外岸短波长切入 / 内岸长波缓坡) 4) 三开关 (river.meander_second_amplitude_widths / river.width_modulation_fraction / river.bank_outer_fraction+river.bank_inner_fraction 置零) 逐路归因。旧 v30 盘缓存留对照, ALGO 31 自动走新目录。

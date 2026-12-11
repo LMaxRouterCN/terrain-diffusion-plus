@@ -82,6 +82,27 @@ public final class TerrainDiffusionConfig {
     /** [v28] Fallback for river.meander_min_wavelength_px: a wavelength shorter than this many pixels cannot be resolved on the grid, and the reach runs straight. */
     private static final int DEFAULT_MEANDER_MIN_WAVELENGTH_PX = 8;
 
+    // [v31-three-freedom 2026-12-12] the shoreline gains its three morphological freedoms,
+    // all scaled by channel width W like the v28 quartet: a curvature second band,
+    // along-reach width modulation, and two-bank asymmetry. Each pair is its own config so
+    // any single freedom can be zeroed for one-at-a-time attribution tests.
+    /** [v31] Curvature second band wavelength in channel widths (mid-frequency meanders). */
+    private static final float DEFAULT_MEANDER_SECOND_WAVELENGTH_WIDTHS = 4.0f;
+    /** [v31] Curvature second band amplitude in channel widths (~1/4 of the main band energy). */
+    private static final float DEFAULT_MEANDER_SECOND_AMPLITUDE_WIDTHS = 0.4f;
+    /** [v31] Along-reach width modulation amplitude as a fraction of the law width. */
+    private static final float DEFAULT_RIVER_WIDTH_MODULATION_FRACTION = 0.15f;
+    /** [v31] Along-reach width modulation wavelength in channel widths. */
+    private static final float DEFAULT_RIVER_WIDTH_MODULATION_WAVELENGTH_WIDTHS = 7.0f;
+    /** [v31] Cut (outer) bank radius modulation fraction; short wavelength cuts in. */
+    private static final float DEFAULT_BANK_OUTER_FRACTION = 0.08f;
+    /** [v31] Cut (outer) bank modulation wavelength in channel widths. */
+    private static final float DEFAULT_BANK_OUTER_WAVELENGTH_WIDTHS = 2.5f;
+    /** [v31] Point-bar (inner) bank radius modulation fraction; long wavelength slopes gently. */
+    private static final float DEFAULT_BANK_INNER_FRACTION = 0.05f;
+    /** [v31] Point-bar (inner) bank modulation wavelength in channel widths. */
+    private static final float DEFAULT_BANK_INNER_WAVELENGTH_WIDTHS = 6.0f;
+
     static {
         loadDefaults();
         Path configPath = resolveConfigPath();
@@ -604,6 +625,46 @@ public final class TerrainDiffusionConfig {
     public static int meanderMinWavelengthPx() {
         int configured = readInt("river.meander_min_wavelength_px", DEFAULT_MEANDER_MIN_WAVELENGTH_PX);
         return Math.max(2, Math.min(100, configured));
+    }
+
+    /** [v31] Curvature second band wavelength in channel widths. */
+    public static float meanderSecondWavelengthWidths() {
+        return readFloatInRange("river.meander_second_wavelength_widths", DEFAULT_MEANDER_SECOND_WAVELENGTH_WIDTHS, 1.0f, 100.0f);
+    }
+
+    /** [v31] Curvature second band amplitude in channel widths. */
+    public static float meanderSecondAmplitudeWidths() {
+        return readFloatInRange("river.meander_second_amplitude_widths", DEFAULT_MEANDER_SECOND_AMPLITUDE_WIDTHS, 0.0f, 100.0f);
+    }
+
+    /** [v31] Along-reach width modulation amplitude (fraction of the law width). */
+    public static float riverWidthModulationFraction() {
+        return readFloatInRange("river.width_modulation_fraction", DEFAULT_RIVER_WIDTH_MODULATION_FRACTION, 0.0f, 1.0f);
+    }
+
+    /** [v31] Along-reach width modulation wavelength in channel widths. */
+    public static float riverWidthModulationWavelengthWidths() {
+        return readFloatInRange("river.width_modulation_wavelength_widths", DEFAULT_RIVER_WIDTH_MODULATION_WAVELENGTH_WIDTHS, 1.0f, 100.0f);
+    }
+
+    /** [v31] Cut (outer) bank radius modulation amplitude (fraction of display radius). */
+    public static float bankOuterFraction() {
+        return readFloatInRange("river.bank_outer_fraction", DEFAULT_BANK_OUTER_FRACTION, 0.0f, 0.5f);
+    }
+
+    /** [v31] Cut (outer) bank modulation wavelength in channel widths. */
+    public static float bankOuterWavelengthWidths() {
+        return readFloatInRange("river.bank_outer_wavelength_widths", DEFAULT_BANK_OUTER_WAVELENGTH_WIDTHS, 1.0f, 100.0f);
+    }
+
+    /** [v31] Point-bar (inner) bank radius modulation amplitude (fraction of display radius). */
+    public static float bankInnerFraction() {
+        return readFloatInRange("river.bank_inner_fraction", DEFAULT_BANK_INNER_FRACTION, 0.0f, 0.5f);
+    }
+
+    /** [v31] Point-bar (inner) bank modulation wavelength in channel widths. */
+    public static float bankInnerWavelengthWidths() {
+        return readFloatInRange("river.bank_inner_wavelength_widths", DEFAULT_BANK_INNER_WAVELENGTH_WIDTHS, 1.0f, 100.0f);
     }
     private static void loadDefaults() {
         boolean loadedFromResource = false;
