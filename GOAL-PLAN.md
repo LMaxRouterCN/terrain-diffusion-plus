@@ -392,3 +392,13 @@ W>173m 的河无条件被钳 ⇒ W=1000m 时 R=350m=0.35W（弯道半径小于�
 - [x] 改码（2026-12-11: FRN 八处手术 + 配置 hoist / Config 4 项 / HP 缓存身份三件套; :common:compileJava 零错误）
 - [x] 构建 v28（buildForgeWindows exit 0; jar 8187097B, 12/11 04:30:38, @ versions\1.20.1\forge\build\libs）
 - [ ] 可视化验证（待 max 游戏内: 大河弯径 R≈2W / 蜿蜒度≈1.36 / 小河 λ_px<8 拉直 / 大肠褶皱消失; 默认 λ=11W, A=min(1.6W, 0.42谷宽)）
+
+## v30 -- 三刀: 岸线圆角 / 水位merge+盘格式7 / 湿皮带门 (2026-12-11)
+
+刀1 (d25eb84): MAX_CENTERLINE_DISPLACEMENT_PX 0.48->2.5 px。0.48px 把中心线顶点钉死在 D8 格心, 三遍平滑核拉不动量化45度折角, 岸线呈折线拼接/扇瓣; 放开后核可圆滑 ~1 格之字, 仍远小于河间距。
+
+刀2: (a) FRN updateChannelCell waterSurface 不再跟随 section 胜者, 独立取 running max -- 强而低的干流盖章不再把支流高水位打落整米台阶(横断水墙根因); (b) build() 返回前对湿区(profile>0)做一遍 3x3 低通(中心0.5+邻均0.5, 有限邻居才参与, 快照读保证确定性), 重叠盖章水位互相斜坡过渡; (c) 盘格式 6->7: waterSurface 改存 1/8 米定点(编码点=LTP compact 循环一处 x8), 消费端 decodeWaterSurface/8, ExplorerServer detail_raw 打包前 >>3(线上协议保持整米, 前端零改动), Benchmark 统计按 eighths。
+
+刀3: LTP compact 湿皮带门 -- 水位贴地(surface - 刻后床高 < 0.5m)且掩码属盖章边缘(encodeWaterMask 对满profile零负载格恰给 0.55*255=140, 低于此即边缘)的格写 NO_FLUVIAL_WATER: 游戏/forge高程图/explorer raw 三端同时生效, PNG 渐变着色语义不动。满 profile 细流(掩码>=140)豁免, 保持连续细流。RiverDecorator(1.20.1/1.21.1/1.21.11)水位读 eighths, >>3 回整米再进 HeightConverter。
+
+验收(游戏内): 1) 盘岸线折线是否圆滑 2) 河道横断面水位墙是否变斜坡 3) 河周湿而未刻的水皮带是否消失 4) 源头细流是否仍连续。旧 v29 盘缓存留作对照, ALGO 30 自动走新目录。
