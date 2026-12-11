@@ -43,7 +43,7 @@ public final class FluvialRiverNetwork {
     private static final float CHANNEL_WIDTH_EXP = 0.4f;
     private static final float MIN_CHANNEL_RADIUS_M = 0.75f;
     private static final float MAX_CHANNEL_RADIUS_M = 500.0f;
-    private static final float MAX_CENTERLINE_DISPLACEMENT_PX = 0.48f;
+    private static final float MAX_CENTERLINE_DISPLACEMENT_PX = 2.5f; // [v30-corner-rounding 2026-12-11] 0.48 px pinned each centre to its D8 cell, so the 3-pass kernel could never round the quantised 45-degree corners and stamped shorelines came out as exact staircase diagonals (fan-seam root). 2.5 px rounds the ~1-cell Bresenham zigzag yet stays far below channel spacing.
     // [river-redo] Width-to-depth ratio is a live function of the reach, not a constant: wide
     // shallow trunks on gentle slopes, narrow deep mountain steps. WDR_BASE is the same base the
     // old constant used (natural rivers ~10-40); the discharge term follows downstream hydraulic
