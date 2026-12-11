@@ -509,3 +509,27 @@ tag: 用户偏好，代码风格，注释
 [2026-12-10] TD fork 仓库 .agent/(memory.md / memory_meta.json / remember.md) 是 tracked 文件, 框架每次记忆写入都会弄脏它。惯例 = 每次内容笔 commit 时 git add 把 .agent 一并带上(先写记忆再 commit, 同消息内指令按序执行天然满足), 避免工作区常年挂 3 个脏文件。git 的 CRLF warning 是 autocrlf 常态噪音, 无需处理。
 tag: 提交惯例，terrain-diffusion-mc
 <!-- END:114 -->
+<!-- ID:115 -->
+[2026-12-11 max 立场] K(river.width_exaggeration)是合法日常配置(v19起长期挂K=30), K下显示河的形态正确性是一等验收目标。max原话: "有k的时候大肠褶皱也得修啊,实际上视觉就是有问题,不能把这个问题归咎于k开的不对上"。禁止把K下的视觉问题归因于"K配置不当"或"该场景不触发"——那是错误方向。K的用户语义 = "我想让这条河看起来是条大河" → 河几何(宽与弯)应按显示宽自洽。
+tag: 河流形态，K语义，用户立场
+<!-- END:115 -->
+<!-- ID:116 -->
+[2026-12-11] 两项纠错+一条定律: ①"173m门槛/87.6km²/14m"这组数字系无出处杜撰(docs零命中),永久作废不得引用; 大肠褶皱触发=相对条件(谷宽<2.9×河宽, 由旧律R=0.84A推出),非绝对河宽量级——山种子小河可触发。②K空间一致性定律: 几何量(λ/A)进显示空间(×K)时,所有钳制必须同空间缩放,否则钳制压制几何=形态僵直; v25比率塌缩褶皱→v26修比率→v28修定律, 三代钳制(scanValleySide 3m物理爬升钳)从未进显示空间=K下"没啥效果"根因。修法v29: climb×K唯一实改, 幅度算式无需动(K×min(1.6W,0.42V)≡min两项同×K)。
+tag: 河流形态, K语义, 坑, 教训, terrain-diffusion-mc
+<!-- END:116 -->
+<!-- ID:117 -->
+[2026-12-11] tdh盘格式v29/DISK_FORMAT6布局钉死(源码+实转储双验证): 头77B: magic@0 fmt@4(=6) algo@8(=29) seed长整@12-19(十六进制=目录名) scale@20(=6,是扩散尺度非格距!) bool@24(低海拔源开关) tileI@25 tileJ@29(文件名tileI_tileJ: tileI=z索引 tileJ=x索引, GRID_ORIGIN=-512, floor语义) K@33(float) G@37 mw@41 ma@45 mv@49 mm@53 originI@57(z原点,块) originJ@61(x原点,块) tileSize@65(=2048块) halo@69(=128) n@73(=2048²=4194304). 数组全大端: elevation short[n]@77 / biomes short[n]@8388685 / waterMask byte[n]@16777293 / waterSurface short[n]@20971597 / snowLayers byte[n]@29360205, 文件总长8n+77=33554509B. 1格=1块(tileSize2048块=2048格), 无6m重采样. waterSurface缺值哨兵-32768(假设沿用). PowerShell坑: @()数组字面量内的算术(如@(77+4*$n))会被mangle报op_Multiply错, 偏移量必须用字面量或预计算变量.
+tag: td情报，terrain-diffusion-mc，tdh盘格式，坑
+<!-- END:117 -->
+<!-- ID:118 -->
+[2026-12-11] 河流形态案判决(取证于k30/seed fa21cf3b2db81b9/tile -1_2盘面): max"30度扇形左右拼接+深1格+扇形高度错"三症状全在.tdh盘面, 病锁分析层FRN。根因: ①岸线=D8量化折线(左岸100+行恒-2块/2行=纯45度, Bresenham之字; 大蜿蜒λ~700格存在但局部窗口内曲线≈直线, 直线的D8离散=折线; 圆盘盖章折角交出扇形瓣; 真角族45/26.6/18.4, "30度"=观感角) ②水面台阶46→47=每格独立整数米水位+多段盖章max覆盖 ③深1格=走廊两缘湿未刻水皮带(湿半径>刻蚀半径, depth=0)。v26-v29四代全在叠meander幅度=在折线底座上叠弯, 白修的真因。修法三刀(v30候选): 刀1中心线平滑pass 3→~10-12(之字周期2-3格vs蜿蜒700格频率比300:1纯低通可分)+刀2水位沿程单调化+盖章重叠加权+刀3湿/刻边界对齐。全部需ALGO bump 30+缓存重生成。旧判"切线量化主嫌"修正为"锚点链量化主嫌"(Hermite盖章切线是平滑浮点差, 无罪度更高)。
+tag: td情报，terrain-diffusion-mc，河流形态，bug根因
+<!-- END:118 -->
+<!-- ID:119 -->
+[2026-12-11] v30三刀修正案侦察定稿: ①FRN L46 MAX_CENTERLINE_DISPLACEMENT_PX=0.48f锁死中心线平滑器——0.38/0.31/0.31核3遍对周期2振荡衰减98.6%(每遍0.24倍)够用, 但D8折线顶点圆滑需每格移动几格而钳位限0.48px, 岸线精确45度直线段拼接的直接根因。刀1修法=钳位0.48→2~3px+pass适度加(常数级)。②水面台阶代码本体L1256-1258: 多段盖同格profile高者胜, 平局时水位低者胜, 接缝两段水位强制选边=横断方向46→47台阶机制(沿程有enforceDownstreamLevels单调但横断无等价约束)。③水位存储整数米short(1格=1块下1m=1块=MC块分辨率同阶, 盘格式量化不可避免, 升格式列为后续候选刀)。④深1格水皮带机制: DRC刻蚀=centreDepthM×G×profile^0.7(profile边缘smoothstep→0设计渐进)+湿掩码判定ws==elev(边缘水位=地面→湿未刻), 刀3修法=湿掩码阈值ws>elev+0.5。等max选A三刀v30/B先刀1/C再侦察。
+tag: td情报，terrain-diffusion-mc，河流形态，bug根因，钳位
+<!-- END:119 -->
+<!-- ID:120 -->
+[2026-12-11] tdh盘缓存身份常量位置定案: DISK_MAGIC/DISK_FORMAT_VERSION/ALGORITHM_VERSION 三件全部定义于 HydrologyProvider.java——FluvialRiverNetwork 里没有任何版本常量, 版本bump永远改HP不是FRN(2026-12-11两次abort的真因: 把bump目标指到FRN). TileKey身份=seed+scale+blockLowAltitudeSources+tileI/J+ALGO+K+G+meander四参; 磁盘头字段序=MAGIC+FMT+ALGO+seed+scale+bool+tileI/J+K+G+meanderλ+A+valleyFrac+minWavelengthPx+originI/J+tileSize+halo+n+五数组(elev short/biome short/mask byte/ws short/snow byte); 缓存路径 .../v{ALGO}/tile-{size}-halo-{halo}/。方法论教训: 动态锚点编辑前先全树定位定义行再替换; count!=1必abort, abort只要发生在WriteAllText前磁盘就是零变化(git status可证), 不存在半写态。
+tag: td情报，terrain-diffusion-mc，tdh盘格式，坑
+<!-- END:120 -->
