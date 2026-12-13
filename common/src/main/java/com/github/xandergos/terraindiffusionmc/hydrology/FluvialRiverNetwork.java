@@ -889,13 +889,24 @@ public final class FluvialRiverNetwork {
                 offsetPx = (amplitudeM / metres) * smoothValueNoise(seed,
                         i0 + row + 0.5f, j0 + col + 0.5f, wavelengthPx);
             }
-            // [v31-three-freedom] curvature spectrum second band: a shorter wavelength (~4 W)
-            // rides the same perpendicular offset chain, adding the mid-frequency curvature
-            // the single Leopold band cannot show inside one window. Its own seed keeps the
-            // noise lattice independent of the main band; the combined offset then passes
-            // the same climb gate and along-reach easing below, so confined trunks stay
-            // honest (the valley wall flattens both bands together).
-            float secondAmpM = meanderSecondAmpWidths * widthM * widthExaggeration;
+            // [v31-three-freedom] curvature spectrum second band: a shorter wavelength
+            // (config river.meander_second_wavelength_widths x W) rides the same perpendicular
+            // offset chain, adding the mid-frequency curvature the single Leopold band cannot
+            // show inside one window. Its own seed keeps the noise lattice independent of the
+            // main band; the combined offset then passes the same climb gate and along-reach
+            // easing below.
+            // [v32-band2-valley-cap 2026-12-12] the second band shares the main band's valley
+            // budget instead of bypassing it: the Leopold band takes its
+            // min(ampWidths x W, valleyFraction x valley) share first (physicalAmpM above),
+            // and this band gets only the remainder, up to its own physical amplitude. A
+            // narrow valley lets the main band consume the whole budget, so this band goes
+            // to zero there -- confined trunks stay honest by budget, not by the wall gate
+            // alone (the uncapped band produced wall-hugging hairpins on valley rivers: the
+            // varicose-vein symptom). Wide floodplains keep the full second band.
+            float valleyBudgetM = meanderValleyFraction * floorPx[position] * metres;
+            float secondPhysicalM = Math.min(meanderSecondAmpWidths * widthM,
+                    Math.max(0.0f, valleyBudgetM - physicalAmpM));
+            float secondAmpM = secondPhysicalM * widthExaggeration;
             float secondLambdaPx = meanderSecondLambdaWidths * widthM * widthExaggeration / metres;
             if (secondAmpM > 0.5f * metres && secondLambdaPx >= meanderMinWavelengthPx) {
                 offsetPx += (secondAmpM / metres) * smoothValueNoise(seed ^ 0x5DEECE66DL,

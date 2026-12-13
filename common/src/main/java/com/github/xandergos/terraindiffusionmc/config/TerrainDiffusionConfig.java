@@ -87,9 +87,9 @@ public final class TerrainDiffusionConfig {
     // along-reach width modulation, and two-bank asymmetry. Each pair is its own config so
     // any single freedom can be zeroed for one-at-a-time attribution tests.
     /** [v31] Curvature second band wavelength in channel widths (mid-frequency meanders). */
-    private static final float DEFAULT_MEANDER_SECOND_WAVELENGTH_WIDTHS = 4.0f;
+    private static final float DEFAULT_MEANDER_SECOND_WAVELENGTH_WIDTHS = 8.0f;
     /** [v31] Curvature second band amplitude in channel widths (~1/4 of the main band energy). */
-    private static final float DEFAULT_MEANDER_SECOND_AMPLITUDE_WIDTHS = 0.4f;
+    private static final float DEFAULT_MEANDER_SECOND_AMPLITUDE_WIDTHS = 0.25f;
     /** [v31] Along-reach width modulation amplitude as a fraction of the law width. */
     private static final float DEFAULT_RIVER_WIDTH_MODULATION_FRACTION = 0.15f;
     /** [v31] Along-reach width modulation wavelength in channel widths. */
