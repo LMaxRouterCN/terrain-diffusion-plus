@@ -415,3 +415,218 @@ W>173m 的河无条件被钳 ⇒ W=1000m 时 R=350m=0.35W（弯道半径小于�
 缓存身份: DISK_FORMAT 7→8, ALGO 30→31, TileKey/读校验/写盘/路径段四层照 v28 模式加 8 float (路径紧凑段 -m2..-wm..-bo..-bi..)。轮2施工脚本因 PowerShell 语句级 if 修饰符解析期死亡=零写入; 重读时抓出四个潜伏炸弹(判侧符号反/循环体span少1行悬空大括号/参数序不匹配/TileKey单行假设), 全部修正后本轮回投。
 
 验收(游戏内): 1) 窗口内岸线摆脱单一频段的均匀大弧 (λ2=4W: 默认 30m/px 下仅特大河可分辨, 大 worldScale/K 下更广可见 -- 网格分辨率物理诚实, 特此预告) 2) 河宽沿程 ±15% 起伏 (漫滩河明显, 峡谷河平直) 3) 两岸形态差异 (外岸短波长切入 / 内岸长波缓坡) 4) 三开关 (river.meander_second_amplitude_widths / river.width_modulation_fraction / river.bank_outer_fraction+river.bank_inner_fraction 置零) 逐路归因。旧 v30 盘缓存留对照, ALGO 31 自动走新目录。
+
+## v32 施工中 (2026-12-12, 未提交/未bump/未部署)
+- [x] 二频段谷底帽 (FRN 标记 v32-band2-valley-cap): secondPhysicalM = min(amp2 x W, max(0, valleyBudget - physicalAmpM)) —— 窄谷主频吃光预算则二频归零, 修"静脉曲张"根因 (v31 二频绕过谷底帽, 谷中河贴壁发卡)
+- [x] 二频默认常数回调: lambda 4W -> 8W, amplitude 0.4W -> 0.25W (弯道半径 R = lambda^2/(4 pi^2 A) 从 ~1.0W 回到 ~6.5W, 修 180 度发卡观感)
+- [x] TEST 实例 config 覆盖已落 (config\terrain-diffusion-mc\terrain-diffusion-mc.properties, 8 键: λ2=8.0 A2=0.25 其余出厂默认), 重启生效, 无需清缓存 (参数在 tile 缓存身份里)
+- [x] 扇瓣试验台 tools/shoreline-lab/lab.py: 复刻 stampChannelPoint 盖章数学, 三变体对比 (A 等宽现状 / B 曲率耦合宽度 / C 超采样), 先离线证明能破瓣再动 Java (反 v26-v30 四代白修循环)
+- [ ] 部署前必须 bump ALGORITHM_VERSION 31->32: 谷底帽改变同参数输出但 TileKey 不含该逻辑, 不 bump 则旧 v31 盘冒充 v32 结果 (v23 毒缓存教训, 记忆106)
+- [ ] 待 max 拍板: 试验台对比图判读 -> 选定扇瓣修法 (倾向 B 曲率耦合) -> 并入 v32
+- [ ] 捆绑清单: 偏移链斜率限制器 (结构性杀发卡类) + 二频帽 + 扇瓣修法, 一次 bump 一次缓存重生成一次部署 (部署等 max 关游戏, jar 被进程锁)
+## v32 真盘取证闭环 (2026-12-12, tools/shoreline-lab: realdisk-lab.py v5 + zoom-lab.py)
+靶: k30/seed fa21cf3b2db81b9/tile -1_2 (v31盘, fmt8, 头109B). 单河迹1856列(河芯锚+多起点+两方向; zoom重放逐位复现通过). 判决:
+- 岸线位移直方图 0/-1 占84% (顶岸 0x854/-1x702/-2x85/-3x20), v30同构(0x829/-1x731): D8量化阶梯=离散域现象, v26-v31六代修复全在连续域, 边际直方图六代如一.
+- 尖点137个, 间距两层: 密集1-3块(之字纹理本体) + 稀疏尾41-120; 尖点处弯道曲率0.9x于非尖点 = 均匀分布, 不坐弯道盖章折角 -> 瓣修法B(曲率耦合)缺盘面证据, C(超采样/子块抗锯齿)对症(前提=瓣为盘侧, 待max目视问a裁决).
+- 水位台阶列邻近|d1| 1.5x/1.4x: 整米台阶=局部放大器(次因; eighths边缘修法顺带吸收).
+- 实测岸坡0.417 m/块(P25 0.333/P75 0.583): 床量化锯齿幅~2.4块(小), K压扁岸坡假说证伪; 宽度vs水位小数 r=-0.11(宽度锯齿机制不成立).
+- 修法优先级(盘面判): 岸线子块抗锯齿(C) > 水位eighths边缘 > 床量化(忽略).
+- v30 A/B 顶岸差直方图含回退伪影(无重叠列取当列最宽带), 不作"河挪动"证据.
+- 缺口top3 /tp: 3725~-1669(列141, 115px) / 5096~-2189(列1512, 67px) / 4493~-1851(列909, 50px); 主河 /tp 3679 ~ -2055.
+- max悬问: (a)瓣近处可见 or 仅DH远景(目视裁决: 近处有瓣=盘侧修法对瓣有效; 近处干净=DH渲染问题) (b)游戏内瓣间距对照盘面两层(密集1-3=纹理 / 稀疏41-120).
+## 2026-12-13 深夜: 机制翻转 — 扇瓣主源从盖章域转向高程量化域 (lab 全零重跑定案)
+- lab.py v3 确定性重跑: A/B/D/E/F 五变体 near=far=0, 连 F(半径 8→3 硬跳变) |d2|max=1.0 → 圆盘并集是低通滤波, "弧交割出瓣"机制不存在; 早前"trial3 出过瓣"印象为记忆虚构 (GOAL-PLAN 从无 lab 非零记录, 瓣判读全部来自真盘侧)。
+- trial4 胶囊章空判 (庭上无病人), 胶囊提案撤回; 修法 C 的字面形态 (盖章加密子采样) 作废 — 盖章在浮点场上本来就不出尖点, 采样密度不是变量。
+- 三查定案: stampChannelPoint 与 lab 复刻一致 (软边圆盘/0.2px Hermite/平滑岸侧调制/单调并集/水位 3x3 低通); HydrologyProvider 紧凑 tile 内存即 short[] 整米 elev (L33/L145, 服务路径量化非仅盘上); DISK_FORMAT_VERSION=8 注释记录 v30 先例 — ws 整米→1/8米同款手术, 模板现成。
+- zoom-lab 0.9x 判决杀的是弯道折角 (修法 B), elev 量化从未被测; lab 量的边 = footprint 边 (prof>=0.5, 平滑), 游戏可见岸 = water 边 (ws 1/8米 × elev 整米交叉) — lab 结构性看不见瓣。
+- 新主源假说: elev 整米阶梯主导 water 边位置 → 137 尖点; D8 课程经 Hermite 平滑后已被 lab 赦免 (浮点场 0 尖点)。
+- lab6-attribution.py 四测: E1 footprint 边尖点 (盖章+课程赦免复验, stamped 与 mask>0 两口径) / E2 water 边复现 137 + v5 签名校准 / E3 尖点处 elev 步进·ws 步进·航向变化三特征提升比 (密集/稀疏分开) / E4 合成交叉充分性 + 1/8米对照 (= 修法纯试台预测)。
+- 若归因坐实 → 修法 = elev 整米→1/8米 (DISK_FORMAT 8→9, ALGORITHM_VERSION 31→32, 消费者 ÷8, v30 ws 模板), 动 Java 前 max 拍板。
+- 附注: lab.py 重跑覆盖了未跟踪的 out/fan-seam-trial3.png (历史像素不可考, 以代码+重跑一致性为准); lab4-capsule.py 与 diag4.py 留档 tools/shoreline-lab/。
+## 2026-12-13 深夜补正: E4"锤死"撤回 — 岸=足印包络边, 主源候选翻为汇流肩
+- lab7: 带内 stamped∧¬water=0 → 盘上水≡盖章足印(刻蚀在足印内足够深), 岸=足印包络边, elev 量化不决定岸位置; water 边与 stamped 边身份 1835/1856 同列(最大偏差顶2px底12px), 尖点位置 97% 同列(135/139); mask>0 边(物理河道, 内缩 34-136px)仅 33 尖点。
+- E4 的 8.1%≈7.4% 判为标度巧合; "elev 整米→1/8米"修法对扇瓣无效, 幸未动 Java。E3 的 elev 步进 4.5x 重解释为汇流次级效应(汇流处 ws max-merge 跳变→刻蚀岸整形→整米台阶), 相关非因果。
+- 每列 7 条 wet run → 新主源候选: 汇流肩 — 支流显示足印(K=5 放大)触碰主流 → 列级 run 合并 → 拾取岸跳上支流帽弧=凸包; 入口负跳/出口正跳与位移直方图 ±d1 脉冲对得上; zoom 曲率 0.9x 均匀相容; x=3725 视觉缺口列恰有 7 run 且为尖点列。
+- lab8-confluence.py 裁决中: 尖点窗四分类(FLICKER/WIDTH/NEAR/SOLO) + big/small×elev 步进交叉 + 粘滞重拾 + 合成对照(平滑链 >0 轮廓 / 陡缓支流 / 中心线摆动)。同批: encodeWaterMask 语义 + HydrologyRegion chunk 侧消费者定位 — 若 chunk 放水走 waterMask 而非 ws>elev+0.5, 游戏可见岸=33 尖点的 mask 边而非 137 的足印边, 靶子整体更换。
+## 2026-12-13 深夜二: lab8 判决 — 足印级机制=汇流肩 (97% WIDTH); 新岔路=可见边归属
+- 四分类: FLICKER 0 / NEAR 0 / WIDTH 67+65 (97%) / SOLO 3+3; 粘滞重拾 72/72 治不了; B1 平滑链足印边(>0轮廓) 0 尖点; B2 支流合成陡 3 缓 4 尖点(跳幅-34/+5, -11/+8 对上直方图脉冲); B3 中心线摆动 0; x=3725=分离事件现场(col140 [783,999] → col141 三裂, 顶边 783→898 = 直方图 115x1)。
+- 机制定案: 支流显示足印(K=30 放大)与主流足印并集在汇口钳断, 跟随边从支流边跳回主流边; 小尖点=小支流钳断, 大跳=大支流分离。
+- 岔路: encodeWaterMask(L282) mask>0 <=> profile >= ~0.007 → mask 边=足印边内缩 ~6% 半径; 三条边并存(water 137 尖点/mask 33/地图渲染用 waterMask); chunk 侧 RiverTerrainData.riverWater 归属未读 → 可见岸定案前修法冻结。lab9a 跑 mask 边粘滞基线中。
+- 修法预告(待边定案+max 拍板): 方向=汇口几何(支流显示半径向汇口收敛使并集边=主流边), 或流量分级显示放大(小支流不吃满 K)。
+## 2026-12-13 深夜三: 可见边归属链 — 游戏岸=足印边(待铆钉), mask边=explorer地图边
+- lab9a: mask>0 边粘滞尖点 18+15, 内缩中位 9px(最大136), 与 water 边尖点几乎不相交(1/70, 4/68), 同样 WIDTH 主导(17/18, 14/15) → 同一汇流机制, run 结构不同故尖点少; 此边属 explorer 地图覆盖(applyWaterOverlay)。
+- LTP v30-belt-gate 常量: MIN_RENDERABLE_WATER_DEPTH_M=0.5, MIN_IN_CHANNEL_MASK=140 → chunk 侧 riverWater 判据推为 (mask>=140) OR (刻蚀深>=0.5m); 配合 lab7 stamped∧¬water=0 与 mask>=140⊂stamped → 游戏可见岸=足印包络边=137尖点边, 统计靶子正确; 待读 buildHeightmapData 铆死(OR 关系+单位: ws 八分之一米 vs elev 整米)。
+- riverWater 在 world/worldgen 包 0 引用 → 方块放置现场未定位(疑 platform/forge/fabric/mixin), 本批全树 grep。
+- 修法方向(待靶子铆死后 max 拍板): 机制=K=30 显示放大使所有河足印频繁并合/分离, 硬 max 并集边界在圆弧交点出棱角(两河并合处外沿=并集包络, 分离处拾取边跳回本河弧=x=3725 的 +115px); 候选: A 盖章后 profile 字段圆角化(一次 O(N) pass, 会动全局边 ±1-2px) / B 并集平滑算子(metaball 式, 但单河自重叠叠加会膨胀足印, 需按河分离=重构) / C 显示 K 流量分级(小河不吃满 K, 降低并合频率, 改变显示哲学) / D 二值水区形态学闭合一族(最贴膏药)。
+## 2026-12-13 深夜四: lab10 复盘 — k 量级教训 + Java 设计定案(riverId/top-2槽)
+- lab10: k=0.05/0.1 圆化半径亚像素(场梯度|∇|≈1/(R+0.5)≈0.12/px, fillet_px≈k/(4|∇|)), 尖点纹丝不动=必然; k=0.2 出现 7px漂移+d2=8, 疑=角前1px发丝间隙(脊线场强0.44-0.49)被填补→拾取提前跳上支流帽, 填补在生效但边界仍陡。合成几何bug: 支流1穿主带(真网络支流终点=汇点)/支流2够不着=哑弹/汇口窗口放错。
+- 设计定案(待lab10b校准后动Java): riverId(格)=顺流第一个"本支非最大累积入流"汇点(逆拓扑一次pass; 主流穿小汇点仍同id=硬max零膨胀; 支流汇口异id; 先互汇再入主流的小河各自异id); 盖章合并=每格top-2槽(值,id), 同id硬max异id门控smax(eps门控防泄漏); k=0位级退化现状=保底; k进config自播种。内存代价: +3数组(约12B/格, 分析窗~4.7M格≈57MB, 现有~15数组基础上+20%, 可接受)。
+- 尺度警示: 真显示半径=物理×K=30(100+px), |∇|≈0.01/px, 固定k不可移植 → lab10b尺度研究(R∈4/8/16)验证 fillet∝k·R, 若成立 k 改为较小半径的比例κ。
+- 下一批: lab10b(修几何+k扫0.4-1.0+近距平行河测走廊填补+尺度+边缘序列) + FRN L1266-1455/L2880-2928 读取(updateChannelCell max合并体/stampChannelPoint核/K来源/RiverTopology记录)。
+## 2026-12-13 深夜五: lab10c 三算子全灭 → 扇瓣二维真身=圆头鼓包 → 楔形河口(taper)方案
+- lab10c: base跳6/smax跳8/sum跳9, 垂直支流全跳37 — 软化融合全军覆没且越软跳越大。死因拆解: 粘连后爬升段斜率0.5/列=tan(26.6°入射角), V支流(90°)无爬升段 → 跳变=列拾取把支流带并入主河带的瞬间投影, 爬升段=支流自身岸线(正常), 病灶=支流末端圆盘在主河岸外的圆弧鼓包(比现实Y分叉多一块水, K=30放大后几十米)。
+- SUM数学死因: 走廊叠加值不足以让0.5等值线穿过(两圈拓扑突变必经鞍点), 列拾取在粘连列仍取帽顶。任何整场融合算子都治不了, 治本必须消灭圆头本身。
+- 楔形河口(taper): 支流最后N·R段半径线性收窄到0, 楔尖碰主河岸, 岸线=直线相交(主河岸→楔边→支流岸), 转折角≈入射角≈现实Y分叉(30-60°)。实现: riverId逆拓扑pass(判跨河汇点)+距汇点距离pass+radius×taper因子; 主河全长不收窄; 支流入湖不收窄(lake判定); taper=0位级回退; 长度进config。比top-2槽方案简单(无需per-cell双槽状态), 难度中等偏上→中等。
+- lab11: taper{0,1.5,3,4.5}R扫描, 量尖点/分汊段序列/V支流鼓包面积。
+## 2026-12-13 深夜六: taper 死刑 + 汇口二维几何翻案 + 病灶重诊
+- lab11: taper=4.5R 上支跳 6->4 (结构残留), V支流尖点消失=像素级断连(楔尖半宽<0.5px 不连通, 靠断开刷指标), 岸外水格 150->128 (-15%, 视觉病灶=支流肥带鼓包本体, taper 只削末梢). 一维拾取指标与二维病灶脱钩, taper 三算子路线全部废弃.
+- 翻案: 汇口二维并集=几何正确的Y分叉(楔形旱地+汇流点153°拐角+下游侧汇入角拐角, 与真实汇口航拍拓扑一致); 拾取跳变=楔地亚像素闭合瞬间的投影伪影, 跳幅=支流带宽. 137尖点中相当部分是测量伪影.
+- 病灶重诊两候选: a)小支流肥瓣链 — 但均匀K=30保比(W∝A^0.47, ×30约掉), 纯层级瓣应比主河薄~10x, 存疑; b)同级平行河道辫状(中心线游荡+肥足印反复搭接分离, "一列裂三段"现场吻合) — 病根=网络拓扑密度x足印膨胀, 汇口几何修法全治不了. 两候选修法完全不同(a->流量分级K, b->河道竞争抑制/可见性阈值), 必须先看二维真面目再选.
+- lab12: 真盘病灶点(x=3725汇口区+SOLO点)水掩码ASCII渲染亲读 + 鼓包普查(尺寸/间距/带柄=支流 vs 平行带). 本轮取弹药: lab7/8加载器源码 + FRN宽度律常数(查钳位压缩).
+- 纪律: 二维真相确认前不动Java.
+## 2026-12-13 深夜七: 宽度律修正 → 候选a复活 + 候选c(主带自台阶)登场 → lab12 裁决
+- FRN常数实读: CHANNEL_WIDTH_EXP=0.4(非0.47), COEF=2.2, MIN_RADIUS=0.75m, 可见阈~0.18km2(宽1.1m).
+- 修正1: 近级支流(流量0.2-0.5x主河)宽度比=0.53-0.76 → 肥瓣候选a定量复活, "层级瓣薄10x"系误记指数所致.
+- 修正2: 0.75m钳位x K30=22.5m地板 → 每条刚过阈值的毛细微流都是矮胖鼓包.
+- 修正3/候选c: lab8 WIDTH 97%可能是主河自身宽度台阶(汇流列accumulation离散跳x30放大, 岸直接跳px), 若病灶列无额外run则全是c, 修法=沿程半径平滑强化, 不碰网络拓扑.
+- lab12裁决设计: 鼓包对象普查(寿命/高/贴离模式/中心斜率: TRIB对角入汇/LENS沿带透镜/ISLAND两端贴/DIST头贴尾离) + 尖点归属(每尖点列查鼓包存活: BUMP:* vs WIDTHSTEP) + ASCII渲染(x=3725+6SOLO+top2鼓包+干净对照).
+## 2026-12-13 深夜八: lab13窗口bug自曝 + 分层假说 + lab13b终审
+- lab13 [1][2]作废(-NEAR<=gap方向反, 全放行). [3]有效: 全盘贴岸(<=50行)大带仅x=3725(距7行高108, 玩家病灶点!).
+- 分层假说: 137尖点 = 大跳(贴岸带并入, lab8汇流肩对此成立) + 中小跳(主带半径台阶xK30, lab8 WIDTH97%对此成立) — 两个lab各对一半, 因未按跳幅+贴岸分层.
+- lab13b: 逐列gap直量+分组跳幅谱 / core(物理)vs water(显示)宽度并排定位台阶层次 / x=3725 run结构 / core-water尖点交集.
+- 可选终极对照(玩家一手): river.width_exaggeration 30->5 重生成, 扇瓣若随K线性缩=显示层放大定案.
+## 2026-12-13 深夜九: lab13b判读 — 分层假说死 + 三分图景 + 贴岸带真身候选
+- lab13b: 分层假说死(贴岸/远组谱同形, 主峰均2-4); 钉子一: core 61台阶 vs water 158台阶交集5 = 半径平滑, 台阶来自水面线(地形噪声); 钉子二: 大跳多数与gap1-6贴岸带同列, 跳幅≈带高(x5046跳47/5041跳38/4470跳24), 聚簇x5029-5046; x3724跳115实发于x3725列(gap=1连接件+gap=7大带).
+- 三分图景: 小跳93=水面线噪声(背景); 贴岸带融合~20大跳; 大带斜穿(x3724类)=正常交汇.
+- 扇瓣真身候选: 近级支流(流量0.2-0.5x, 宽比0.53-0.76)锐角汇入末段平行贴岸, K30放大成36-52行肥带=岸上鼓包, 两端融合点突变, ~33列节奏. lab10修"汇口圆头"是错误对象(合成场景无平行贴岸几何).
+- lab14: 分岸配对修正(gap不分岸是错配源)+跳变列采样(尖点列≠跳变列)+四类交叉+贴岸带对象普查(含mask物理身份)+大跳列演化+渲染聚簇/融合区+小跳间距.
+## 2026-12-13 深夜十: 事故第三轮(标记自引用) + lab14双计修正 + lab15 slim + 修法三选项待max拍板
+- 事故史: 第一二轮=消息中标签半截损坏(未知指令洪泛+remember空清空); 第三轮=事故描述本身含裸中文方括号code标记字符串, 框架当真标签解析→remember截断/exec载荷mangle无输出(lab15未落盘/本节未追加)/memory126碎片化. 对策: 内容中描述标记一律英文方括号或"code标签"字样; remember永远放消息第一位.
+- lab14判读修正: [1b]逐条重复=一步双尖点(d2在i与i+1各炸一次)双计, 25+25大跳事件实为~12-15唯一站点, 修A收益对象小一半.
+- lab15设计自毙与重发: 原重模拟原理性缺陷(融合列后带已并入主run, 列空间无法分离带贡献, 重画=按构造得f_min×跳变)→slim真数据版: d1直取站点(连续>=9合并取max) / 站点-带配对FUSED-SEP-NONE+run钉死 / FUSED相关jump≈带高 / f_min投影{0.2,0.35,0.5}(上限估计, 真实楔形穿越突出≈f_min×带高/2, 系数游戏内验) / 融合后回岸列数.
+- 修法三选项(待max拍板, 拍板前不动Java):
+  A 汇口显示半径过渡(推荐): 支流距汇点N×自带宽内display半径线性收敛到f_min, 物理层全不动; 实现=riverId逆拓扑pass伴生(每格距汇点步数)+stampChannelPoint乘ramp+config(N/f_min, 0=位级回退); 中等/能干; 未验证=楔形河口观感/近垂直大带残留(f_min=0.2时≈23行上限), 游戏内验.
+  B 汇入角>=30度修正: 动Hermite切线, 与河谷跟随打架可能出扭结; 中等偏上.
+  C 流量分级K: 支流按流量比缩K; 简单但违背均匀肥河哲学+误删正常辫状平行河.
+  D smax融合: lab10c已证死(并集算子治不了跳幅=带高), 不再考虑.
+- 附: 中小跳~44处=水面线噪声(core 61台阶 vs water 158, 交集5=半径层平滑), 与扇瓣另案, 勿捆修.
+## 2026-12-13 深夜十一: lab15落地 — 24站点分解 + 修法决策点待max
+- lab15(真数据版): 24唯一大跳站点(|d1|>=9连续段合并取max). 分解: FUSED 11(支流带并入, 跳/带高中位1.14=机制定律确认) / SEP 6(平行带分离, 同一病灶另一端) / NONE 7(江心洲诞生: 主水绕2-3行旱洲分两股; 1D列尺在此尖叫系量尺切换跟踪对象, 2D=河中小沙洲; 抽验2例自行消退, lab12普查有2长寿洲 — 建议不捆入本次修法).
+- f_min投影(上限估计, 真楔形穿越突出约半): 0.2 -> 20/24站点<9行, 17/24<5行; 0.35 -> 17/24<9; 0.5 -> 14/24<9. 残留最差x3725(两百格大河擦身而过, 非汇口, taper不可达)≈23行.
+- 量尺修正: pick锚定物理core通道(mask>=140), 故指标跳变列=core带身份切换的分裂时刻, 非视觉跳变列(union轮廓变化); 幅值等价, 列位错开 — 1D指标列位与视觉事件不总对齐.
+- 决策点(待max): A 汇口显示半径taper(推荐: f_min=0.2 N=2起步; 物理层全不动; 实现挂riverId逆拓扑pass+stampChannelPoint乘ramp+config N/f_min置零回退; 需bump缓存版本v32, 与斜率限制器+λ2/A2回退捆发) / B 汇入角>=30度(动Hermite与河谷跟随打架) / C 流量分级K(违背均匀肥河美学) / D smax已证死. 未验证: 楔形河口观感(现实河往下游变宽, taper反向收窄, 需游戏验收) / NONE组7站结构仅抽验2.
+## 2026-12-13 深夜十二: lab10c 死刑范围限定 + 分治 smax 复活 + lab16 缝区普查 + 盖章代码首读
+- 调档: lab10c"任何整场融合算子都治不了"仅对其合成几何(穿越式汇口+90度垂直支流)成立 — 该病灶=末端圆头鼓包, 填缝治不了鼓包, 判决对该类保留; 且其汇口跳变经深夜六翻案=拾取投影伪影. 真盘病灶(lab12-15)=平行带隔1-6行缝, 对缝类填缝正是解. 场景2(平行河)输出未入档, lab16 真盘重钉.
+- 设计复活(合max板子: 无收窄无削细K不动): 分治 smax 打在盖章 merge 点. 同河自重叠硬 max 防膨胀; 异河门控 smax(两场均在才软合, ws 用 SENT 门控); 直接打 ws 场(玩家水=ws>elev+0.5, k_ws 米级), 汇口重叠上抬<=k/4=壅水(现实汇口本有); profile/mask/lakeDepth 同规则同点; ws"最高水位支配"在单河与远场原样保留, 近场加有界壅水项(比纯 max 更贴谷地潜水面物理).
+- 收益面: SEP6+FUSED11(带缝17站)填缝后水连续, 拾取单 run 跳变消失, 岸外轮廓=带帽弧渐变; NONE7 江心洲=地形驱动不碰(另案); x3725 双大河隔7行缝按 k 定夺.
+- 两闸门(lab16 钉): ①缝格 stamped 率 — smax 有无可推之场, 零则启用尾巴延长变体(水位锥外延过水线=谷地潜水面模拟, 架构不变加尾长参数) ②缝格缺额分布+两侧水位差(增益<=k/4 且需两场接近) → k_ws 标定; 对照=正常岸环带(id 门控按设计保护, 记录泄漏代价底).
+- 代码: 盖章现场从未读过(轮61只 grep channelProfile, 盖章用局部变量名=通道错) — 本轮 updateChannelCell/stampChannelPoint/水位场/RiverTopology 消费者/夸张系数来源全树定位+窗口首读.
+## 2026-12-13 深夜十三: 闸门判决 — 纯smax死, 尾巴(潜水面裙边)转正 + 设计大简化
+- lab16: ①缝格几乎全未盖章(宽1缝8.2%/宽2缝4.3%/宽4+归零; 距水1环0.3%, 2环零; stamped==water 299485==299485 一格不差 = ws场无尾巴) → 纯smax无场可推, 死; 尾巴延长转正主线 ②缝两侧水位差 p50 0.12m/p75 1.25/p90 3.38 — 准汇流段两侧几乎同高, 尾巴一搭即通. 缺额法k标定作废(只对极少stamped缝格有意义).
+- 设计大简化: 尾巴自限(≤本河水位+随距离衰减, 多河max不凭空增高) → riverId逆拓扑pass / 每格top-2槽 / 同河异河分治 全部不需要; 盖章扫描循环本就扫到VALLEY_INFLUENCE_RADII×R, 尾巴=同循环对section=0格写"水位-坡度×(距离-R)"; noop守卫(L1332)需把尾巴条件纳入; ws低通(仅profile>0格)不触碰尾巴(profile不动). 物理场(地形/剖面/载量/湖)全不动; tdh格式不动; config三旋钮(尾长/坡度/k_ws壅水, 置零=位级回退); 与v32捆绑bump.
+- 物理佐证: 缝格mask中位24≈湖场2.2m深编码, 岸环带mask中位18≈1.7m — 优先级洪泛把谷底标成"差~2m到溢流面"薄膜, 谷底潜水面数据本就存在, 尾巴=物质化成浅水(解码由lab17环带mask剖面钉死: 湖膜应随距离缓慢衰减, 通道边缘应陡减).
+- 诚实问题: 24大跳=锚定拾取指标(带分离/融合时换run记一跳); 视觉岸线=联合外轮廓, 带斜入段外轮廓可能为斜坡非悬崖 — 一维指标或夸大真悬崖数. lab17双指标(1D拾取站点+包络站点)+六窗口ASCII渲染(新水标o), max看渲染定参 — "看着搞"字面执行.
+- lab17: 尾巴L∈{2,4,6}×s∈{0.5,0.75,1.0} — 1D站点24→N / 包络站点 / 540缝闭合 / 裙边环1-4转化率 / NONE7江心洲命运 / x5046双参数+x4470+x3725+x5096+普通河段渲染.
+- Java侧补读(本轮): ws写入点(updateChannelCell主体) / rasterizeChannelSegment调用传参(解算水位vs填洼面 — 尾巴物理叙事依据) / VALLEY_INFLUENCE_RADII / CHANNEL_SAMPLE_STEP_PX.
+- 风险照报: 尾巴全局(每河低岸裙边1-4格浅水0.5-2m, 扫描量化); 尾巴水线自身走噪声地形可能带新小跳(KPI含新缝计数); x3725缝内含5格连接水+2格旱洞, L≥2即可覆盖.
+## 2026-12-13 深夜十四: lab17 终审 — 尾巴阵亡 + 水位侧修法族系出局 + 岔路 B/A 待max
+- lab17 扫描(L∈{2,4,6}x s∈{0.5,0.75,1.0}): 缝闭合最好214/540(40%), 但新缝124-596条(总数540→664-1136, 尾巴水线走噪声地形=锯齿); 1D站点24→23-30, 包络站点22→20-31; 渲染=散点孤o非裙边(x5046"o.o"穿孔, x4470只补3-4点); x3725分水岭零湿(两谷山梁非湿缝); 江心洲更糟(x4769 run 5→7, x3682 5→6, x4863 6→7). 根因: 缝格高于水面1-3m真旱地, 有界衰减(s米/格)够不着; L6s0.5造19376格新水仍只闭45.6%. 闸门②量错变量: 两侧水位差(p50 0.12m)是必要非充分, 真约束=缝底地形高程, 未量, 已认.
+- 认识定案(双指标数据钉死): 跳变源=带本体, 带出生列把联合外轮廓顶起一个带高, 缝填不填台阶都在 → 水位/场侧修法族系(smax/sum/tail/并集/taper/流量分级)对"外轮廓台阶"目标全部无效(此前仅为lab10c档案结论). 触列角数学: 任何汇入角在触列都有≈带垂直跨度的转角; 平行贴岸=角+长台面(=瓣), 斜穿=角+短回坡(=正常汇口, x3725单大角属此类) — 治的是长台面, 不是转角.
+- K图景闭合: 物理网络健康(河~68m宽, 邻河中心线~2km), K=30吹显示足印到~2km宽→邻居近触→1-6格缝残留; 扇瓣=近平行胖邻居沿岸此起彼伏并合成链(x5029-5047四带叠) = 深夜六候选b(拓扑密度x足印膨胀)数据归位. 环带mask膜状衰减(d1中位28→d6中位1): 近岸地形本就在溢流面2m内, 洪泛薄膜实存 → A降平代价小.
+- 岔路(待max拍板): B 汇入几何修正(推荐): 平行贴岸→斜角穿岸, 改smoothCenterlineGeometry一带加末段汇入角约束(上游河谷跟随不动), lab合成(真盘几何: 平行谷+角度惩罚)先行再Java, 中等偏上, 风险=Hermite切线与地形较劲出扭结. A 滩地面貌: 平行走廊旱条降2-3m+滩面材质, 读感"两河夹草缝"→"辫状巨河隔砾石滩"(Amazon式), carve/biome层水位场不动, 中等, 前置=查applyRiverBiomesFromWindow的margin是否已盖旱缝. 不互斥, 可B先A后(不消台阶只改读法).
+- 死名单(全部测量阵亡, 不再考虑): smax / sum / 尾巴 / taper / 流量分级 / 纯并集.
+- 下轮按分支: B→smoothCenterlineGeometry全读+合成lab设计; A→margin常数+DetailedRiverCarver读.
+## 2026-12-13 深夜十五: 前置侦察判决 — biome已盖缝 / B天敌=谷底结构 / 新C宽度守恒汇合
+- [A前置] biome膨胀源=Float.isFinite(waterSurface)=stamped=水足印(lab16等价), 膨胀2格(RIVER_BIOME_DILATION_BLOCKS注释)8邻域两轮: 宽1-4缝409/540(76%)全盖, 宽5-6(131条)中间剩1-2格 → 缝底=河群系色调旱条; A改动面缩小(群系免动), 天花板不变(不消台阶).
+- [B天敌确认] smoothCenterlineGeometry全文: dominantUpstream+3pass各向同性平滑+clamp; 平行段出生地=谷底downstream结构(支流浅槽并入主河谷, 谷底梯度渐变为沿主河谷, 通道链跟槽底走), 平滑层只保持形状; 平滑层掰=河爬谷壁; 真B=动谷底融合层, 牵连meander/valley/深度/水位全家 → 难度上修为难, 搁置.
+- [新C] 宽度守恒汇合(Y形): 支流末段显示半径沿距汇点距离衰减并入; 主河不补偿(accumulation汇口下游已含支流流量, 物理半径律自动加宽, 气派不减反增); lab11 taper死刑不适用(死因=无补偿纯收窄楔尖<0.5px断连, C=合流哲学主河带接着); 干流身份判定=现成dominantUpstream白送; 板子裁决点=支流末端显示足印衰减是否违背"宽大气派"(汇入段消失=汇入的物理本质 vs 违背气派).
+- 岔路呈max: A(性价比升, 不消台阶) / B(搁置) / C(推荐主选, 消台阶+物理正确+主河更宽), 可C+A后叠.
+- 附带: RIVER_BIOME_DILATION_BLOCKS / MAX_CENTERLINE_DISPLACEMENT_PX / VALLEY_FLOOR_RISE_M / MEANDER_CLIMB_M 精确值 grep(回执下轮核).
+## 2026-12-13 深夜十六: max贴回轮46原始板子 — C(宽度守恒汇合)拍板成立, 开工
+- max贴回轮46-47原文(板子: 分治smin方案陈述+拍板"按最贴近现实最完美的解法干,k本意是宽大气派"+lab10指令). 解读: 岔路A/B/C的答案在板子里 — 第1条增益(汇口宽度守恒, 支流末段几倍河宽平滑收拢, A_out=A干+A支) = C; K哲学题已答(不现实化,气派优先,等效放大). C拍板成立.
+- 技术交代: 板子另一半smin场级合并死于lab10c/16/17(病灶=零场旱缝+带本体台阶, 场级算子够不着), C动带显示几何+物理宽度律绕开死因; 宽度律实读A^0.4(板子原文A^0.5, 深夜七修正)对C无碍 — 守恒由accumulation求和+半径律自动涌现, 主河侧不补偿.
+- 执行(纪律lab先行): [R1]stampChannelPoint头部(displayRadius乘K处=ramp插入点) [R2]shapeReaches meander段(offset与radius正交性) + lab18合成(真盘几何参数: 主河R8+支流R5平行贴岸缝3格20列+汇口, 现状vs C, N∈{2,3,4}×f_min∈{0,0.15,0.3}, union包络站点+末梢断连监控(断点应落在主河带内=视觉无痕, lab11死因检验)+下游宽度剖面守恒涌现+渲染) → lab绿→Java设计稿(ramp pass插geometry后rasterize前, dominantUpstream重算O(channelCells), 支流判定=downstream的dominantUpstream非本格) → config三旋钮(N/f_min/0=回退) v32捆绑.
+- 边界维持: x3725擦身类+NONE7江心洲C治不了(另案); A滩面后叠可选.
+## 2026-12-13 深夜十七: max全权委托 + 侦察双绿 + C预期边界钉案
+- max授权变更: "不想管了这玩意,修五六遍了,以后我啥也不看,我就负责给你点确定和合规性检查提醒" — 自主推进全流程; 节点求确认: 动Java前最终设计稿/构建/部署/工作目录外/破坏性; 合规自查(写范围/二次确认/可回退).
+- 侦察双绿: [1]ramp插入点=stampChannelPoint L1275 displayRadius行(K只放大盖章足印, 物理channelRadius/channelDepth合并走传入物理radius, v22隔离墙), ramp作新参数只乘displayRadius物理链零碰 [2]v31沿程宽度调制=同构先例(沿程乘子作用于半径+lambda乘K显示尺度), ramp=既有模式第四应用(meander/宽度调制/岸不对称/ramp), 实现风险大降 [3]meander offset(垂直切向)与radius(宽度轴)正交确认, ramp不碰offset.
+- C预期边界(如实钉案): ramp只作用支流汇入端(下游端) — 24站中FUSED11在射程, SEP6=平行带上游端分离C不治(真治=B谷底结构难), NONE7另案 → 理论上限11/24 + 下游主河加宽气派增益.
+- lab18修复(N=0除零: ramp_len<=0全宽)重跑, 加带起点渲染窗(col283-313). Java设计稿要点(下轮动Java): ramp pass = dominantUpstream重算(照smoothCenterlineGeometry L1152-1162模式) + 支流末端判定(downstream的dominantUpstream非本格, dist=一步长) + 沿flood.order正序(下游先)传播dist给dominantUpstream链(孙支流嵌套天然递归) + taper=f(dist/N*R_display), stampChannelPoint加taper参数, 入湖支流不收(lab11教训), config三旋钮(N/f_min/0=位级回退) v32捆绑.
+## 2026-12-13 深夜十八: exec传输事故 + C几何手推双刃 + lab18 v3r2
+- 事故: 轮70 exec整段未执行(ParserError 方法调用缺右括号) — 回执错误行显示WriteAllText第一个参数与false参数的美元符被吃成裸词, 同行code参数幸存; 轮69同结构成功 = 偶发传输问题(机制未定, 疑美元符紧跟左括号被吃). 防御: 重写使所有美元符位于行首或空格后, 写文件改Set-Content; @@help exec已查. 坑入长期记忆(同类前科=裸中文方括号被吃, 第2例).
+- C几何手推(重跑前坦白, 两刃): 好=衰减把长台面削成楔形(顶边=中心-R, R衰减抬升顶边, 最多吸收(1-f_min)*R_trib台高); 坏=同一衰减在下潜段叠加到中心下潜坡度, 汇口过渡更陡; 且台面期间包络不可能回主河顶(支流中心线在主河顶之上, R>0.5顶边就跟中心走). 两效应胜负取决于N*R_trib与急拐弧长(17.7)之比 — v3r2分区量测裁决.
+- v3r2: N扫到10, 分区斜率(走廊col405-425/急拐col425-434分开报). 判决规则: 若急拐区斜率随N不降反升 → C现设计不成立 → 带数据重呈岔路(候选=C衰减+缓中心线逼近混合).
+
+## 2026-12-13 深夜十九: C1死刑 + C2(显示层斜穿汇口)诞生
+- lab18 v3r2判决: C1(半径衰减)死刑 — 基线急拐斜率4.0, C1全参数(N2-10×f0-0.3)5.0-9.0无一低于基线; 渲染=支流被掐成1-2格细线三列猛扎主河. 机制: 顶边=中心-R, 衰减一刀切(台面段削台阶+下潜段与中心下潜同向叠加), 总下潜量不变坡压更短弧长, 越衰减越陡. 本质: 台阶是中心线几何高差产物, 半径自由度只改带宽, 改不了"必须下潜一个带高".
+- C2诞生(案卷轮64触列角数学指路: 斜穿=角+短回坡=正常汇口, x3725型): 支流显示中心线走廊末端提前弯出, hermite斜入主河(端切向对齐走廊/主河), 支流全宽汇入(不衰减), 宽度守恒由主河下游自动加宽吃下. 自由度=显示层中心线(geometry后stamp前), 物理链零碰; K=30下显示带(2km)远宽于物理谷(~200m), 显示层早已独立于物理谷, 无爬壁问题; =B想要的形态但绕开谷底几何层(B死因).
+- lab18 v4: 合成=平行段到col405+hermite((405,63)->(437,80))全宽R5, 对照基线/C1(N=6). 预期: C2只剩带起点站(SEP类天生不治), 斜穿区无站点(每列~1格). 绿→C2 Java设计稿呈max确认(偏移场φ(d)沿dominantUpstream链回溯+tangent差分重算+clamp+config弯出提前量/斜角/0=关).
+
+## 2026-12-13 深夜二十: lab18 v4 判决 C2 全绿 — Java 设计稿(等 max 确认)
+- 判决: 基线2站/斜率4.0 | C1斜率5.0死刑维持 | C2只剩带起点1站(SEP类天生不治)/斜穿区斜率1.0/剖面全程<=1格每列/下游带宽9->10守恒涌现. 渲染: 长台面+5列急扎 -> 平滑对角楔, 竖直墙消失.
+- Java 设计稿(动Java前最终确认, 全显示层物理链零碰):
+  1. 新 pass reshapeTributaryApproach 插 smoothCenterlineGeometry 后(返回同一geometry对象原地改):
+     - dominantUpstream 计算从 smoothCenterlineGeometry L1152-1162 提成共享函数 computeDominantUpstream, 两处调用.
+     - 汇入格: d=downstream[idx]>=0, visible[d], dominantUpstream[d]!=idx. 入湖/无tangent天然跳过.
+     - 主河窗口: 从 m=downstream[idx] 沿 dominantUpstream 回溯+downstream 前进收 +/-40 格显示位置(粗查dist).
+     - 急拐检测: 回溯支流链逐格算 dist_to_main; 平行段Delta=链头稳定值; 急拐起点=dist<0.85*Delta 首格; 链头10格内dist方差大(无平行段, 斜进型x3725)整条跳过(坏情况漏网不误伤).
+     - 弯出点A: 从急拐起点继续回溯至累计弧长>=Delta/tan(theta) 或链尽; tA=A处原切向.
+     - B=显示位置(m), tB=主河切向(m).
+     - 链段[A..idx]按弧长参数s重放: pos=hermite(posA, tA*Lh, posB, tB*Lh, s) 写回 geometry.row/col; 段内tangent差分重算+clampVectorLength(1.35).
+     - 处理序: 汇入格按 accumulation[downstream[idx]] 降序串行(干流先弯, 孙支流读宿主新位置, 嵌套汇口正确); 窗口边缘汇口保守跳过.
+  2. 消费端零改动: 盖章循环读geometry自动生效; 主河下游加宽由物理accumulation+radius律自动涌现, 一行不写.
+  3. config: TerrainDiffusionConfig.riverTributaryMergeAngleDeg() 默认30, 0=禁用(位级回退); 配置文件自播种默认值.
+  4. 性能: 千级汇入 x O(链长x窗口40) 毫秒级; 无大数组分配; 链不共享格.
+  5. 已知边界: SEP6带起点分离+NONE7江心洲另案; 两窗口overlap区重排确定性一致(keyed by world position先例).
+  6. 测试: build -> 部署jar -> 游戏内验 -> 真盘复测站点统计(lab系1D拾取+union包络脚本); v32捆绑斜率限制器+ALGO bump.
+- 风险声明: 0.85Delta阈值是拍的, 真盘毛刺未知; 保险=无平行段跳过, 漏网不误伤.
+
+## 2026-12-13 深夜二十一: max贴回板子(第3次)=C2设计稿的确定 — Java阶段开工
+- 判读: 贴回原文与轮46/68同一块(板子+拍板"那就干...看着搞就行"), 轮68先例=贴回即裁决; 本轮待决项="动Java前C2设计稿" -> 确定. 板子smin场级合并半边已在lab10c/16/17判死(病灶=零场旱缝+带本体台阶, 场算子够不着), C2承板子精神(第1条宽度守恒=Y形汇口/最贴近现实=x3725型斜穿/K气派不动). 回复留了打断线.
+- 本轮读码: [R1]smoothCenterlineGeometry全方法 [R2]调用点(管线顺序) [R3]Geometry类型定义 [R4]stampChannelPoint调用现场(消费端确认) [R5/R6]config getter模式+默认值播种 [R7]git改前快照.
+- 下轮: Python外科手术式插入(computeDominantUpstream提取+reshapeTributaryApproach新pass+config旋钮river.tributary_merge_angle默认30/0=关) -> build -> 部署 -> 游戏内验 -> 真盘复测站点统计 -> v32捆绑(斜率限制器+ALGO bump).
+
+## 2026-12-13 深夜二十二: 侦察三绿 + 树不干净(staged未知改动) + 斜率门精化
+- 侦察: [1]插入点L680-682后/L698前, geometry数组原地改消费端零改动 [2]dominantUpstream提取源L1152-1162 [3]config=DEFAULT_+readFloatInRange+backfill [4]hermite()语义本轮读体(重放切向需乘弦长, 待确认).
+- 钉子: git staged未提交改动(Config+FRN, v31后叠的, 内容未知无账) — 本轮读diff, 处置视内容定, 不看清不动刀.
+- 精化: 检测方差门→斜率门(dist沿弧长线性拟合: 走廊≈0, 斜进>=0.3), meander摆动免疫; 下轮lab18v5验检测(meander噪声走廊+斜进对照)绿→Java.
+- Java pass骨架定稿: confluence=down有效+lake[down]<=0+dominantUpstream[down]!=idx; 主河窗±40格; 链回溯~160; plateau[12,36]中位Δ; s*=dist>=0.85Δ首格; A=s*+Delta/tan(theta)或链头; hermite重放(P_A原切向, P_B=m主河切向, 均乘弦长, 均匀t); 段内tangent差分重算+clamp1.35; 汇入accumulation[down]降序串行; MIN_CHAIN~18.
+
+## 2026-12-14 深夜二十三: staged身份查明(v32-band2-valley-cap) + 检测门控换首跨 + lab18v5
+- staged两笔=前会话12-12遗留v32预置: FRN=[v32-band2-valley-cap]第二曲率频段改吃主频段谷预算余量(窄谷归零/漫滩全幅, 根治窄谷贴壁发卡=静脉曲张); config=λ2/A2回调4->8/0.4->0.25(=欠账"config λ2 A2随v32回退"的落地). 处置: 不现在提交; C2 build绿后 git commit(不带-a吃index快照)先提交这笔, 再add C2第二笔. 编译前提physicalAmpM本轮grep确认.
+- hermite()语义钉死: 标准三次hermite, 切向=位置单位向量(差分+clamp1.35) -> 重放pass切向乘弦长, 重放后段内切向差分重算+clamp.
+- 检测门控换血: 斜率门死于meander部分周期假坡度(40格窗盖1.3周期, A=2拟出0.3假斜率, 误杀走廊) -> 首跨门(d中值平滑窗7, 自汇点首个>=0.85*Delta0的k=s*, s*<=10=FUSED/>10=斜进skip; 走廊dip全在首跨后动不了s*=免疫). 设计修正: 主河窗口±40不够d[15:60]量程 -> 上游80+下游40.
+- lab18v5: 场景A(走廊16真值潜5+主支meander+相位差7对抗)应FUSED+端到端只剩带起点站; B(斜进100列)应skip; C(窄走廊8潜4)应FUSED边界. 绿 -> 写C2 Java(reshapeTributaryApproach pass+config) -> 请构建确认.
+- 斜率限制器(v32捆绑)细节失忆, memory search查档中.
+
+## 2026-12-14 深夜二十四: lab18v5r2 全绿收官 — 斜率限制器定义失忆(待澄清) — Java施工计划定稿
+- 端到端: 基线2站(带起点col267+急拐col428) -> 重排后只剩带起点1站, 斜穿区max斜率1.0(<=1.5门限), 检测三场景保持绿, 无S回勾 — Java前最后一道门通过.
+- 斜率限制器: GOAL-PLAN L426明文v32捆绑清单成员("偏移链斜率限制器, 结构性杀发卡类"), 但实现细节全案卷仅此一句从未落地成文 -> 定义失忆, 已呈max待澄清(给方向 / v32降为三件: 二频帽+C2+ALGO bump). L505-507佐证: 当时A方案待决与"斜率限制器+λ2/A2回退捆发"同列, λ2/A2现已staged落地=欠账已还半.
+- Java施工(已定稿, 等构建确认): reshapeTributaryApproach pass插L682(首跨门+A点切向读geometry现成值+hermite重放写回+段内切向重算clamp+宿主流量降序串行) + computeDominantUpstream提取 + config river.tributary_merge_angle默认30/0=关 + build后两笔commit(先staged v32-band2-valley-cap快照, 后C2).
+
+## 2026-12-14 深夜二十五: C2 Java 施工完成 (三文件) — 等构建确认
+- FRN 四处: [1]调用点+reshapeTributaryApproach+t4b计时, LOG加tributaryReshape相位 [2]dominantUpstream提取computeDominantUpstream共享 [3]新方法组: reshapeTributaryApproach(收集+宿主accumulation降序串行)/isConfluenceTributary(下游有效+非湖+非干流本体)/reshapeOneConfluence(链160上限, 主河窗80+40, d中值滤波窗7, delta0=median(d[15:min(K,60)]), 首跨门s*<=10, plateau sanity 0.8*delta0, iA=s*+delta0/tan(theta), hermite重放切向=现成tangent乘弦长, 段内切向中心差分+clamp1.35, 边界钳位)/medianOfRange [4]cell[0]=m永不写回(主河不动), A点切向读现成值(lab反向bug无处发生)
+- Config: DEFAULT_TRIBUTARY_MERGE_ANGLE_DEG=30f + riverTributaryMergeAngleDeg()(key=river.tributary_merge_angle_deg, 0-89, 0=位级回退v31); backfill机制census打印判读, 非自动发现则下轮补注册行
+- ALGORITHM_VERSION 31->32 (HydrologyProvider, v32捆绑bump)
+- 施工脚本: tools/shoreline-lab/insert-c2-v32.py (锚点assert count==1, 全内存编辑后一次写盘, 括号delta检查, 符号计数验证)
+- 待max: 构建确认 -> gradlew build -> 两笔commit(先staged band2+lambda2A2, 后C2+bump三文件) -> 部署 -> 游戏内验 -> 真盘复测
+- 斜率限制器仍待澄清(定义失忆, 已呈报): 给方向 or v32三件(band2帽+C2+ALGO bump)
+
+## 2026-12-14 深夜二十六: r1中止真相更正 + 真bug(切向方向反)修复 + r2落盘
+- 更正: 深夜二十五"施工完成"不实 — r1在符号计数校验段abort(预期表错: 应为2/1/2非3/2/3), 全或无设计生效, 三文件零写盘, staged无污染; r1只完成锚点验证.
+- 真bug(r2复查抓到): 重放段切向中心差分写反((up-down)≠平滑器惯例down-up=流向), 会翻转消费端hermite+两岸不对称 — C2家族第2个方向惯例bug(第1个=lab A点切向取反). 家族教训: 链方向量动手前必对代码惯例.
+- r2加固: 切向修正 / 行尾保真(binary读写+CRLF/BOM检测回写, 防整文件LF化diff爆炸) / 符号预期修正 / isConfluenceTributary加visible[idx]头卫(channelCells含不可见格).
+- loadDefaults+backfill机制全文打印判读(r1 census: 键字符串只在getter出现=播种非键清单模式); 注册行是否需要下轮定, 不阻塞build(回退默认30°生效).
+- 待max: [1]构建确认 [2]斜率限制器方向(或欠着). build绿→两笔commit→部署(等关游戏)→游戏内验→真盘复测.
+
+## 2026-12-14 深夜二十七: r2判读全绿 + 播种机制查明(资源模板驱动) + C2最后一块砖(资源模板)
+- r2全绿: 锚点四处/括号delta=0/符号计数全对/CRLF保真生效; git现场MM双层=两笔commit原材料就位(staged完好未污染).
+- 播种机制判读: loadDefaults从jar资源模板(RESOURCE_PATH)加载全部默认值, writeConfig播种=copy资源文件, backfillMissingKeys=对比资源模板补缺; L690-710硬编码fallback仅17个老键, river.*全家族只活在资源模板 -> 新键不进模板则getter兜底生效但用户配置文件永远看不到旋钮(违反自播种理念, v24-config-backfill机制[长期记忆:108]), v28/v31键全走过此工序.
+- 补模板: river.tributary_merge_angle_deg=30 + 双行注释, 锚=v31 bank_inner_wavelength_widths键行, 照现场格式, eol/bom保真, 找不到锚点abort不写盘.
+- C2施工至此完备(4文件): FRN(pass+计时+提取) + Config.java(DEFAULT+getter) + HydrologyProvider(ALGO 31->32) + 资源模板(键播种).
+- 待max: [1]构建确认(gradlew build, 授权节点) [2]斜率限制器方向(定义失忆, 给方向或欠着=v32三件). build绿 -> 两笔commit(先staged band2帽+λ2/A2, 后C2四文件) -> 部署(等关游戏) -> 游戏内验 -> 真盘复测站点统计.
+
+## 2026-12-14 深夜二十八: exec零输出事故(分支C=整块死于执行前) + 收尾fix重发
+- 事故: 轮87 exec回执"[done]（命令已执行，无输出）" — 该块含python脚本+深夜二十八append+git status, 零输出不可能. 地面真相(V1-V6只读核对): fix-template-comment.py不存在于lab(最新=patch-c2-resource.py 02:35), GOAL-PLAN无深夜二十八, 模板未动(截断行/Keys recovered/parity全在, 58键完好) → 分支C: 整块死于执行前. 同轮我的remember闭标签typo(解析为空remember, 轮87重建) → 一次消息内两指令块同时损坏, 证据指向超长输出生成端自损; 对策=拆小块+块首MARKER回显, 复发则@@help exec查指令.
+- 模板状态: r4的11键全有效(58键), 只欠两件化妆品: [A]japan注释hot s截断→完整javadoc前两句wrap100 [B]EOF收整为"# === Biome ==="段头.
+- 本轮fix重发(脚本落盘/运行分块, 结果以python exit与回执校验输出为准, exit与输出在本轮回执可见; 下轮条目全面确认).
+- 更正在案: 深夜二十七"C2施工至此完备(4文件)"当时不实(模板砖仍缺, r4补齐); 深夜二十五同型更正在案.
+- 待max三件: [1]构建确认(gradlew build授权节点) [2]斜率限制器方向(定义失忆GOAL-PLAN L426仅一句: 给方向或欠着=v32三件band2帽+C2+ALGO 31→32) [3]tools/shoreline-lab未跟踪是否随C2入库.
+
+## 2026-12-14 深夜二十九: S1-S7静态核对全绿 + channelCount清查终判(KEPT, live) + C2定稿
+- S1-S7判决(verify-c2-symbols.py只读): 全绿. [S1]import在L7+15处用法 [S2]CenterlineGeometry是record, 四组件访问器row()/col()/tangentRow()/tangentCol()正是新代码语法, 数组引用可变故元素级写回成立 [S3]hermite(p0,m0,p1,m1,t)与调用完全同序 [S4]clampVectorLength(float[],float[],int,float)全对 [S5]hypotFloat(float,float)同类静态直调 [S6]lake=float[]参数在作用域(L626/L678先例), downstream=方法体局部int[](L681传给smoother同一变量), 类型链闭合 [S7]smoother签名int[]/float[]/boolean[]/int[]与computeDominantUpstream逐一吻合.
+- 边界自查: cells[161]对maxK=160 / 重放数组iA+2对i<=iA访问[i+1] / s方向i=1->B端,iA->A端与down-up惯例一致 / Integer装箱比较器 — 无阻塞项.
+- channelCount清查终判: census=4词元(1声明L1158 + 3活引用L1167/L1183/L1213, 三处HydrologyParallel.forEachTask(channelCount,..)) -> 声明存活, 无死代码, FRN零改动定稿. 轮90"残留可能unused"怀疑不成立(当时只注意到声明留在原地, 没查用法).
+- 三轮事故链(全部零写盘收场, 全或无设计每次生效): [轮91]exec块死于PS ParserError(L103调试残骸引号不配对; PS整块先解析后执行, 一行语法错=全块零执行) [轮92]v1死于自造断言"computeDominantUpstream调用全局唯一"(实际2次, r2符号回执明写x3=1定义+2调用; 根因=写断言前未核对既有回执) [轮93]v2 census JUDGMENT -> 本轮终判. 教训入册: PS发块前扫引号括号配对+调试残骸零容忍; 写唯一性断言前先翻既有回执; Select-String"行还在"不等于"变量存活".
+- C2四文件定稿: FRN + Config.java + HydrologyProvider(ALGO 31->32) + 资源模板(58键). 呈报max: 可构建(等授权).
+- 待max三件: [1]构建确认(gradlew build授权节点) [2]斜率限制器方向(定义失忆GOAL-PLAN L426仅一句: 给方向或欠着=v32三件band2帽+C2+ALGO 31->32) [3]tools/shoreline-lab未跟踪是否随C2入库.

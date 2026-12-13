@@ -103,6 +103,9 @@ public final class TerrainDiffusionConfig {
     /** [v31] Point-bar (inner) bank modulation wavelength in channel widths. */
     private static final float DEFAULT_BANK_INNER_WAVELENGTH_WIDTHS = 6.0f;
 
+    /** [v32] Fallback for river.tributary_merge_angle_deg: the oblique entry angle (degrees) a parallel-band tributary is re-shaped to enter its host; 0 disables the reshape pass. */
+    private static final float DEFAULT_TRIBUTARY_MERGE_ANGLE_DEG = 30.0f;
+
     static {
         loadDefaults();
         Path configPath = resolveConfigPath();
@@ -645,6 +648,12 @@ public final class TerrainDiffusionConfig {
     /** [v31] Along-reach width modulation wavelength in channel widths. */
     public static float riverWidthModulationWavelengthWidths() {
         return readFloatInRange("river.width_modulation_wavelength_widths", DEFAULT_RIVER_WIDTH_MODULATION_WAVELENGTH_WIDTHS, 1.0f, 100.0f);
+    }
+
+    /** [v32] Tributary confluence reshape: oblique entry angle in degrees; 0 disables the pass (v31 stamping). */
+    public static float riverTributaryMergeAngleDeg() {
+        return readFloatInRange("river.tributary_merge_angle_deg",
+                DEFAULT_TRIBUTARY_MERGE_ANGLE_DEG, 0.0f, 89.0f);
     }
 
     /** [v31] Cut (outer) bank radius modulation amplitude (fraction of display radius). */

@@ -533,3 +533,46 @@ tag: td情报，terrain-diffusion-mc，河流形态，bug根因，钳位
 [2026-12-11] tdh盘缓存身份常量位置定案: DISK_MAGIC/DISK_FORMAT_VERSION/ALGORITHM_VERSION 三件全部定义于 HydrologyProvider.java——FluvialRiverNetwork 里没有任何版本常量, 版本bump永远改HP不是FRN(2026-12-11两次abort的真因: 把bump目标指到FRN). TileKey身份=seed+scale+blockLowAltitudeSources+tileI/J+ALGO+K+G+meander四参; 磁盘头字段序=MAGIC+FMT+ALGO+seed+scale+bool+tileI/J+K+G+meanderλ+A+valleyFrac+minWavelengthPx+originI/J+tileSize+halo+n+五数组(elev short/biome short/mask byte/ws short/snow byte); 缓存路径 .../v{ALGO}/tile-{size}-halo-{halo}/。方法论教训: 动态锚点编辑前先全树定位定义行再替换; count!=1必abort, abort只要发生在WriteAllText前磁盘就是零变化(git status可证), 不存在半写态。
 tag: td情报，terrain-diffusion-mc，tdh盘格式，坑
 <!-- END:120 -->
+<!-- ID:121 -->
+[2026-12-11] terrain-diffusion fork 构建方法(绕坑版): root项目无裸build任务, buildMc1201是Exec任务spawn嵌套gradlew.bat(参数:buildAllVariants, workingDir versions/1.20.1), 嵌套进程输出被吞, 且fabric依赖无本地缓存+Sponge仓库DNS解析失败会卡插件解析。可靠构建路径: 直接跑 `.\gradlew.bat -p versions\1.20.1 :forge:build --console=plain --offline` (任务名含"forge"触发settings.gradle条件include, 跳过fabric模块; --offline用本地缓存跳过网络) 。产物: versions/1.20.1/forge/build/libs/lmaxs-terrain-diffusion-fork-XXX+1.20.1+forge-时间戳.jar。部署目标mods目录: E:\MC\.minecraft\versions\TEST 1.20.1-Forge_47.4.10\mods, 旧live jar转.bak-v29。注意gradle daemon每次任务结束被agent框架终止=冷启动, 构建约35-50秒。
+tag: 构建坑，terrain-diffusion-mc，td情报
+<!-- END:121 -->
+<!-- ID:122 -->
+[2026-12-11 23:5x] v30游戏内扇瓣复发案盘面对质判决(seed 1126494689799406009/tile -1_2, v29 fmt6 vs v30 fmt7同种子同K30/G5干净A/B, 头部纯算术解码=高字节*256+低字节, PowerShell对Byte做-shl位移会归零=上轮全零假读根因, 布局=记忆117):
+①【刀1无效实锤】湿掩码footprint两版99.8%相同(河芯mask>=140: 11352 vs 11328格, 外缘带9528 vs 9545), 岸线逐行位移分布同族且段结构一根没动(v29: 0x38/-1x16/-2x14/-3x3, v30: 0x38/-1x17/-2x14/-3x3)。钳位0.48→2.5px对岸线移动≈0。旧判"钳位钉死中心线=直接根因"(记忆119)被实测推翻: 该窗口钳位在v29的0.48px自由度内根本没绑定。
+②【刀3验收通过】贴地水皮带(ws-elev<0.5m且mask<140)在v30全部打NO_FLUVIAL哨兵, 窗口哨兵格+3989, 闸门边界精确落在合并后0.5m深度线。细流豁免逻辑在commit内未验证。
+③【刀2副作用】3x3低通把河芯高水位往边缘抹, 边缘水位72→72.875(eighths), 活下来的边缘水深比v29多约0.9m, 游戏内观感待max判断。
+④【机制修正v2】岸线=精确整数斜率长直线段拼接(垂直38行/正45°17行/2:1斜率14行, 全是D8步进族角度), "扇形拼接"是字面意义: 等宽河带沿折线中心线摊开, 每拐角边界=圆弧(半径≈河半宽), 相邻弧相交切割=扇瓣, 栅格量化再切台阶。整数斜率段来源=D8水流路径格点步进+蜿蜒偏移场局部恒定(λ~700)+平滑核保直不保弯。v26-v29叠蜿蜒幅度与v30放钳位均打不中此机制, 四代白修逻辑闭环。
+⑤【候选杠杆待max拍板】A宽度沿程调制(±10%平滑噪声或曲率耦合, 打破等宽=弧消失, 最物理, 简单-一般/舒服干-能干) B中频横向摆动(λ30-80格幅度几px, 消灭长直段, 一般/能干, 有打结风险) C等值线软化(profile/床面场宽度自适应低通, 不动几何, 一般/能干, K=1需自适应)。均需ALGO 31 bump+缓存重生成。倾向A。
+⑥刀1 commit未含原计划pass 3→10-12(L1113仍3遍), 按新机制分析加pass对扇瓣无效, 不补。
+反演技巧: ws列两版语义不同(v29整米/v30八分之一米), river格ws=-32768是常态(盖章才写有限值), mask语义=140×profile+负载项(全profile零负载=140)。
+tag: td情报，terrain-diffusion-mc，河流形态，bug根因，v30判决
+<!-- END:122 -->
+<!-- ID:123 -->
+[2026-12-12 v31 三自由度案-全链闭环] 授权max"都听你的"。设计: 三自由度全按河宽W标度可独立关零: ①曲率第二频段λ2=4W幅0.4W并入shapeReaches的meander偏移链(叠加offsetPx后过同一climb gate+smoothAlongReach(4), 峡谷河两频段一起被谷壁压平) ②宽度沿程调制±15%@7W乘wanted半径在confinement clamp前(峡谷河wanted被压死调制自动失效; λ含K同v28保形) ③两岸不对称stampChannelPoint纯显示层: 外/cut岸±8%@2.5W短波长切入+内/point-bar岸±5%@6W长波缓坡, 独立seed独立相位, 物理半径深度零污染。判侧代数定案: outer ⟺ sideDot*curvatureCross < 0; n=(tR,-tC)即shapeReaches同款perp, cross=dt·n=tR[i]tC[d]-tC[i]tR[d], cross>0=左弯=圆心在+n侧=内岸+n侧外岸在-n侧。方法论教训: 符号推导第一遍反了, 第二遍"实例复核"的物理断言本身错("南流东拐外岸在东"不对, 外岸在西), 第三遍纯代数重推才定案——几何符号问题必须纯代数恒等式, 实例复核同样会错。hashUnit返回[-1,1)有符号, 主频meander无既有bug。缓存身份: ALGO 30→31/DISK_FORMAT 7→8, TileKey/读校验/写盘/路径段四层加8float(路径紧凑段-m2/-wm/-bo/-bi防Win260)。版本230.1.6.0(230.1.5.0→230.1.6.0第3位bump, 全仓1处真身)。构建: 记忆121配方27s绿。部署: TEST实例, 旧live锚.bak-v31。部署坑: live jar过滤禁宽匹配*terrain-diffusion*(误锚horizons附属已恢复, 部署过滤要精确mod id)。施工方法论: PowerShell语句级if修饰符=ParserError解析期死=零写入(与运行期死区分); 大脚本投前重读抓出四弹(判侧符号反/循环体span少删1行悬空大括号/新参序与调用点不匹配/TileKey record行截断改扫描式定位)——多行锚点手术脚本必须投前重读一遍。验收(留给max游戏内): λ2=4W默认30m/px仅特大河可分辨(网格分辨率诚实, 大worldScale/K更广); 河宽沿程±15%(漫滩明显峡谷平直); 两岸差异; 三路独立关零归因; TEST实例config自播种新键; 旧v30盘缓存留对照(ALGO31自动新目录)。
+tag: td情报, terrain-diffusion-mc, 河流形态, 架构决策, 判侧代数, 部署坑
+<!-- END:123 -->
+<!-- ID:124 -->
+2026-12-13 配置覆盖事故: 给游戏实例写 λ2/A2 参数时整文件覆盖 terrain-diffusion-mc.properties, 炸掉用户自定义键 K=30(river.width_exaggeration)/G=5(river.depth_exaggeration)/namespace=k30(hydrology+coarse_drainage 两个 disk_cache.namespace)。次日游戏启动 mod 按出厂默认 backfill 缺键, K=1 下缓存身份全失配, 绕开 200MB+ 旧盘用错误参数重新生成, 用户进游戏发现大河变 1 格小溪。铁律: ①写已存在的配置文件必须先完整读原文件、保留全部已有键、只改目标键, 禁止整文件覆盖 ②写前 Copy 备份 .bak-日期 ③改后 Select-String 验证 ④向用户实例写参数优先随 jar/补丁走, 不碰用户配置文件。恢复方法: K/G/namespace 可从缓存盘路径段铁证读回(路径段记录全部身份参数); 参数回退出厂默认可命中旧盘。用户其余原值(inference/caves/world_scale.default 等)无证据源, 待口供或日志挖掘。
+tag: 坑, 配置文件, terrain-diffusion-mc, 事故, 教训
+<!-- END:124 -->
+<!-- ID:125 -->
+[2026-12-13 扇瓣案全程(lab7-18)+max方向性拍板(最高优先)+C2斜穿汇口全绿] max拍板原文(轮46, 轮68贴回): "不在乎原来的设计, 按最贴近现实, 最完美的解法干, k本身就不是现实的, 不用硬让他现实, k的本意是让河变得宽大, 看起来更气派, 更刺激, 看着搞就行" + 轮69授权: "不想管了这玩意,修五六遍了,以后我啥也不看,我就负责给你点确定和合规性检查提醒"(自主推进, 节点确认=动Java前设计稿/构建/部署/目录外/破坏性). 判决链: 真身=近级支流平行贴岸显示带(缝1-6行, 带高36-108行, 24站=FUSED11+SEP6+NONE7江心洲); 场/水位侧族系全灭(lab10c/11/16/17: smax/sum/taper/尾巴/并集/分级 — 病灶=零场旱缝+带本体顶起union外轮廓, 场级算子够不着); B谷底结构难搁置; C1(半径衰减)死刑(lab18v3r2: 基线急拐斜率4.0, C1全参数5.0-9.0无一低于基线, 机制=衰减一刀切, 台面段削台阶好+下潜段与中心下潜同向叠加坏, 越衰减越陡; 本质=台阶是中心线几何高差产物, 半径自由度改不了"必须下潜一个带高"); C2(显示层斜穿汇口)全绿(lab18v4: 只剩带起点1站=SEP类天生不治, 斜穿区斜率1.0每列0-1格, 渲染长台面+急扎→平滑对角楔, 下游带宽9→10守恒涌现; 机制=案卷轮64"斜穿=角+短回坡=x3725正常汇口"). C2 Java设计稿(已呈max等点确定): 显示层pass插smoothCenterlineGeometry后, 支流链识别(横向距离稳定→骤减0.85Δ, 无平行段跳过=漏网不误伤, 斜进型x3725自动免疫), 弯出点提前Δ/tanθ, hermite端切向对齐走廊/主河, 链段弧长重放+ tangent重算, 汇入格按宿主流量降序串行(嵌套汇口正确), 消费端零改动, 主河加宽物理律涌现, config=river.tributary_merge_angle默认30°/0=关, dominantUpstream提成共享函数. 边界: SEP6+NONE7另案, 入湖天然跳过. 方法论: 必要≠充分; gap-fill≠outline-fix; 1D拾取与union包络分测; 合成必须复现真盘几何(第5次咬人: lab18v2斜入段太缓病灶没复现数据作废); 方向板永不覆盖挤出; 指令内容禁裸中文方括号; exec美元符紧跟左括号偶发被吃(防御=符号行首/空格后+Set-Content).
+tag: td情报，terrain-diffusion-mc，河流形态，bug根因，扇瓣，汇流肩，架构决策，贴岸带，方法论，max拍板
+<!-- END:125 -->
+<!-- ID:126 -->
+[2026-12-13 指令标记家族事故三连 + 终极对策] 三轮事故同族: 前两轮=消息中标签半截损坏(cmd后的code开标签未闭合)→框架把后续文本当未知指令逐行洪泛+空remember清空短期记忆; 第三轮=事故描述本身含裸的中文方括号code标记字符串(写在remember正文/lab15注释/GOAL-PLAN节里)→框架把内容里的标记当真标签: remember被截断到标记前, exec载荷mangle成无输出(脚本只跑了静默前导段, 落盘未发生), memory正文可能只剩开头碎片. 对策(强制): ①任何内容(remember/memory正文/代码注释/GOAL-PLAN/聊天解释)里描述指令标记, 一律用英文方括号[cmd][code]或"code标签"字样, 禁止裸写中文方括号原样标记 ②确需原样标记时在代码块内反斜杠转义方括号, 后端不消反斜杠则写入后手动清 ③remember永远放消息第一位 ④回执"未知指令洪泛"或"命令已执行无输出但脚本含print"=标签损坏确定签名, 立即核对上条消息并全量重发 ⑤重要状态双持久层(remember+GOAL-PLAN), 单点失效可恢复.
+tag: PokerAgent，坑，记忆系统，教训，标签，转义
+<!-- END:126 -->
+<!-- ID:127 -->
+[2026-12-13 max扇瓣案全权委托] max原话: "不想管了这玩意,修五六遍了,以后我啥也不看,我就负责给你点确定和合规性检查提醒" — 背景: 河流扇瓣案从11月底至今修法迭代五六轮全死(smin/taper/smax/尾巴等), max对该案细节疲劳. 授权模式: 自主推进全流程(lab/Java/文档), 仅以下节点请求确认: 动Java前的最终设计稿, 构建, 部署, 工作目录外操作, 破坏性操作; 合规红线自查(写操作范围/破坏前二次确认/可回退). 既有方向板继续有效: "按最贴近现实最完美的解法干, K本意是宽大气派, 看着搞就行". 注意: 该授权针对扇瓣案及其后续施工; 若开全新任务或涉及发布/对外, 仍需明确确认.
+tag: 用户偏好，max授权模式，td情报，扇瓣
+<!-- END:127 -->
+<!-- ID:128 -->
+[2026-12-13 exec指令内容偶发美元符被吃事故(第1例, 机制未证)] 现象: 轮70 exec整段ParserError("Missing ')' in method call"), 回执错误行显示WriteAllText的第一个参数与false参数的美元符被吃成裸词(py/fa), 同行第三参数code的美元符幸存; 轮69完全相同结构成功 → 偶发/通道相关, 非确定复现. 观察(单例假设, 未证实): 美元符紧跟左括号后被吃, 前置空格/行首幸存. 防御模式(即日起): PowerShell写文件用 here-string赋值 + Set-Content -LiteralPath 路径变量 -Value 内容变量 -Encoding utf8, 保证所有美元符位于行首或空格后, 消灭左括号紧跟美元符的邻接; 方法调用接收者前置空格. 同类前科: 指令内容裸中文方括号被吃(方法论第7条). 判别: 若回执再现ParserError且错误行显示裸词, 对照本条.
+tag: 坑, exec指令, PowerShell, PokerAgent
+<!-- END:128 -->
+<!-- ID:129 -->
+[2026-12-14] terrain-diffusion-mc 配置播种机制(考证自Config.java源码): loadDefaults从jar内资源模板(common/src/main/resources/terrain-diffusion-mc.properties)加载全部默认值, writeConfig播种=直接copy模板, backfillMissingKeys=diff模板给老配置文件补缺键; 因此新增config键必须三件套同步: Config.java的DEFAULT常量+getter, 以及资源模板里的键行(带注释) — 缺模板则getter兜底生效但用户配置文件永远不显示该键, backfill源=模板故永不自愈. v31曾漏: 8个river旋钮(第二频段/宽度调制/两岸不对称)+2个biome键从未进模板, v32的r4补丁(patch-c2-resource.py)11键一并补齐, 值全从DEFAULT常量动态提取(=现行为, 零行为变化). 审计法: getter键集diff模板键集; 另有12个模板独有无getter键(疑似别类直读, 未验证).
+tag: td情报，terrain-diffusion-mc，配置文件，坑
+<!-- END:129 -->

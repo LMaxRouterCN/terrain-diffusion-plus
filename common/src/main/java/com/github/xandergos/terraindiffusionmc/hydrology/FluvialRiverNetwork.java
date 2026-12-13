@@ -681,6 +681,12 @@ public final class FluvialRiverNetwork {
                 seed, i0, j0, surface, downstream, accumulation, visible, channelCells,
                 shape.offsetRow, shape.offsetCol, height, width, pixelSizeM);
         long t4 = System.nanoTime();
+        // [v32-tributary-merge] C2 (lab18 v4/v5): re-shape parallel-band confluences - the
+        // display centreline only - onto an oblique Hermite entry, before stamping reads it.
+        // Physical chain (flow, accumulation, water levels, depth) untouched; config 0 disables.
+        reshapeTributaryApproach(geometry, downstream, accumulation, visible, lake, channelCells,
+                height, width);
+        long t4b = System.nanoTime();
         // [river-redo] belt-and-suspenders: channel cells carry their confined radius even before
         // stamping merges the per-disk values (stamping below max-merges to the same number).
         for (int position = 0; position < channelCells.length; position++) {
@@ -702,9 +708,10 @@ public final class FluvialRiverNetwork {
         long t5 = System.nanoTime();
         int visibleCount = channelCells.length;
         LOG.info("FluvialRiverNetwork.rasterizeHermiteChannels ({}, {}) n={} visible={} phases (ms): "
-                        + "radius={} reachShape={} waterLevels={} centerlineGeometry={} stampChannels={} total={}",
+                        + "radius={} reachShape={} waterLevels={} centerlineGeometry={} tributaryReshape={} "
+                        + "stampChannels={} total={}",
                 j0, i0, n, visibleCount, millis(t0, t1), millis(t1, t2), millis(t2, t3), millis(t3, t4),
-                millis(t4, t5), millis(t0, t5));
+                millis(t4, t4b), millis(t4b, t5), millis(t0, t5));
     }
 
     /** Per channel cell: confined radius, depth boost, and the meander offset of its centre. */
@@ -1149,17 +1156,9 @@ public final class FluvialRiverNetwork {
             int height, int width, float pixelSizeM) {
         int n = height * width;
         int channelCount = channelCells.length;
-        int[] dominantUpstream = new int[n];
-        Arrays.fill(dominantUpstream, -1);
-        for (int position = 0; position < channelCount; position++) {
-            int idx = channelCells[position];
-            int down = downstream[idx];
-            if (down < 0 || !visible[down]) continue;
-            int current = dominantUpstream[down];
-            if (current < 0 || accumulation[idx] > accumulation[current]) {
-                dominantUpstream[down] = idx;
-            }
-        }
+        // [v32-tributary-merge] the dominant-upstream map moved to a shared helper so the
+        // tributary reshape pass walks the same trunk attribution this smoother builds on.
+        int[] dominantUpstream = computeDominantUpstream(downstream, accumulation, visible, channelCells, n);
 
         float[] rowA = new float[n];
         float[] colA = new float[n];
@@ -1230,6 +1229,241 @@ public final class FluvialRiverNetwork {
             clampVectorLength(tangentRow, tangentCol, idx, 1.35f);
         });
         return new CenterlineGeometry(sourceRow, sourceCol, targetRow, targetCol);
+    }
+
+    /**
+     * [v32-tributary-merge] Shared dominant-upstream map: the largest contributing upstream
+     * channel cell of every channel cell. Both the centre-line smoother and the tributary
+     * reshape pass walk trunk chains through it.
+     */
+    private static int[] computeDominantUpstream(int[] downstream, float[] accumulation,
+                                                  boolean[] visible, int[] channelCells, int n) {
+        int[] dominantUpstream = new int[n];
+        Arrays.fill(dominantUpstream, -1);
+        for (int position = 0; position < channelCells.length; position++) {
+            int idx = channelCells[position];
+            int down = downstream[idx];
+            if (down < 0 || !visible[down]) continue;
+            int current = dominantUpstream[down];
+            if (current < 0 || accumulation[idx] > accumulation[current]) {
+                dominantUpstream[down] = idx;
+            }
+        }
+        return dominantUpstream;
+    }
+
+    /**
+     * [v32-tributary-merge] C2 - display-layer confluence reshape (lab18 v4/v5).
+     *
+     * <p>A tributary that runs parallel to its host river inside a one-band offset and then
+     * dives in over a handful of cells stamps a near-vertical seam into the union shoreline
+     * (the FUSED class of the fan-seam census). This pass re-shapes only that tributary's
+     * display centreline - the geometry arrays - onto a Hermite curve that leaves the
+     * corridor early (at the configured angle) and enters the host tangent-first, matching
+     * the oblique confluences that already read as normal rivers. Flow, accumulation, water
+     * levels and depth are untouched; the host's own cells are never moved.</p>
+     *
+     * <p>Detection is meander-proof (lab18 v5): per upstream chain cell the distance to the
+     * host window is median-filtered (window 7); the plateau distance {@code delta0} is the
+     * median of {@code d[15..min(K,60)]}; the first crossing back up to
+     * {@code 0.85 * delta0} is the dive start {@code sStar}. {@code sStar <= 10} is a sharp
+     * dive (reshape); anything farther is an oblique approach and is skipped untouched.
+     * Corridor dips always sit after the first crossing, so meander wobble cannot move
+     * {@code sStar}.</p>
+     *
+     * <p>Hosts are processed largest accumulation first, so a tributary joining an already
+     * reshaped tributary reads its new position (nested confluences stay consistent).</p>
+     */
+    private static void reshapeTributaryApproach(
+            CenterlineGeometry geometry, int[] downstream, float[] accumulation,
+            boolean[] visible, float[] lake, int[] channelCells, int height, int width) {
+        // [v32-tributary-merge] 0 disables the pass entirely (bit-equal v31 stamping).
+        float angleDeg = TerrainDiffusionConfig.riverTributaryMergeAngleDeg();
+        if (angleDeg <= 0.0f) return;
+        int n = height * width;
+        int[] dominantUpstream = computeDominantUpstream(downstream, accumulation, visible, channelCells, n);
+        boolean[] onChannel = new boolean[n];
+        for (int idx : channelCells) onChannel[idx] = true;
+
+        // Collect confluence heads, hosts largest-first below.
+        int conflCount = 0;
+        for (int idx : channelCells) {
+            if (isConfluenceTributary(idx, downstream, visible, lake, onChannel, dominantUpstream)) conflCount++;
+        }
+        if (conflCount == 0) return;
+        Integer[] confls = new Integer[conflCount];
+        int fill = 0;
+        for (int idx : channelCells) {
+            if (isConfluenceTributary(idx, downstream, visible, lake, onChannel, dominantUpstream)) {
+                confls[fill++] = idx;
+            }
+        }
+        Arrays.sort(confls, (a, b) ->
+                Float.compare(accumulation[downstream[b]], accumulation[downstream[a]]));
+
+        for (int idx : confls) {
+            reshapeOneConfluence(idx, geometry, downstream, dominantUpstream, onChannel,
+                    angleDeg, height, width);
+        }
+    }
+
+    /**
+     * True when idx drains into a live channel head m that is neither a lake cell nor idx's
+     * own trunk continuation. Invisible heads are excluded: their geometry is never stamped.
+     */
+    private static boolean isConfluenceTributary(int idx, int[] downstream, boolean[] visible,
+                                                 float[] lake, boolean[] onChannel, int[] dominantUpstream) {
+        if (!visible[idx]) return false;
+        int m = downstream[idx];
+        if (m < 0 || !visible[m] || !onChannel[m]) return false;
+        if (lake[m] > 0.0f) return false; // lake outlets: lake geometry is not channel stamping
+        return dominantUpstream[m] != idx; // idx is m's trunk continuation - never reshape the trunk
+    }
+
+    private static void reshapeOneConfluence(int idx, CenterlineGeometry geometry, int[] downstream,
+                                             int[] dominantUpstream, boolean[] onChannel,
+                                             float angleDeg, int height, int width) {
+        final int maxK = 160;              // upstream chain cap
+        final int winUp = 80, winDown = 40; // host window covers d[15..60] at full chain length
+        int m = downstream[idx];
+
+        // Tributary chain: cells[0] = m (distance anchor only, NEVER written), cells[1] = idx,
+        // cells[k >= 2] = the dominant-upstream spine of the tributary.
+        int[] cells = new int[maxK + 1];
+        cells[0] = m;
+        cells[1] = idx;
+        int K = 1;
+        int cur = idx;
+        while (K < maxK) {
+            int up = dominantUpstream[cur];
+            if (up < 0 || !onChannel[up]) break;
+            cells[++K] = up;
+            cur = up;
+        }
+        if (K < 30) return; // chain too short to measure a plateau
+
+        // Host window: walk m's dominant spine upstream, then follow downstream through m.
+        float[] mwRow = new float[winUp + winDown + 1];
+        float[] mwCol = new float[winUp + winDown + 1];
+        int win = 0;
+        int c = m;
+        for (int step = 0; step < winUp; step++) {
+            int up = dominantUpstream[c];
+            if (up < 0 || !onChannel[up]) break;
+            c = up;
+        }
+        while (win <= winUp + winDown) {
+            mwRow[win] = geometry.row()[c];
+            mwCol[win] = geometry.col()[c];
+            win++;
+            int dn = downstream[c];
+            if (dn < 0 || !onChannel[dn]) break;
+            c = dn;
+        }
+        if (win < 8) return; // degenerate host window near a source/headwater
+
+        // d[k]: distance from each chain cell to the host window (display coordinates).
+        float[] d = new float[K + 1];
+        for (int k = 0; k <= K; k++) {
+            float best = Float.MAX_VALUE;
+            float pr = geometry.row()[cells[k]];
+            float pc = geometry.col()[cells[k]];
+            for (int w = 0; w < win; w++) {
+                float dr = pr - mwRow[w];
+                float dc = pc - mwCol[w];
+                float q = dr * dr + dc * dc;
+                if (q < best) best = q;
+            }
+            d[k] = (float) Math.sqrt(best);
+        }
+        // Median filter (window 7): kills meander wobble in d without shifting the plateau.
+        float[] ds = new float[K + 1];
+        float[] scratch = new float[7];
+        for (int k = 0; k <= K; k++) {
+            int lo = Math.max(0, k - 3);
+            int hi = Math.min(K, k + 3);
+            int cnt = 0;
+            for (int j = lo; j <= hi; j++) scratch[cnt++] = d[j];
+            Arrays.sort(scratch, 0, cnt);
+            ds[k] = scratch[cnt / 2];
+        }
+        // Plateau distance delta0: median of d[15..min(K,60)].
+        float delta0 = medianOfRange(ds, 15, Math.min(K, 60));
+        if (!(delta0 > 0.5f)) return; // no measurable corridor
+        // First crossing back up to 0.85*delta0 = the dive start sStar.
+        int sStar = -1;
+        for (int k = 0; k <= K; k++) {
+            if (ds[k] >= 0.85f * delta0) { sStar = k; break; }
+        }
+        if (sStar < 0 || sStar > 10) return; // oblique approach (x3725 class): leave untouched
+        // Plateau sanity: the corridor must really hold past the crossing.
+        if (medianOfRange(ds, Math.min(K, sStar + 6), Math.min(K, sStar + 18)) < 0.8f * delta0) return;
+
+        // Reshape window A: leave the corridor this far upstream of the dive start.
+        float tanTheta = (float) Math.tan(Math.toRadians(angleDeg));
+        int iA = Math.round(sStar + delta0 / tanTheta);
+        iA = Math.min(iA, K);
+        if (iA <= sStar + 2) iA = Math.min(K, sStar + 3);
+        if (iA < 3) return;
+
+        // Hermite replay: p0 = A (keeps its position), p1 = B (the host cell m, never moved);
+        // tangents are the *existing* unit tangents times the chord length - the hermite
+        // helper takes position-space tangents, and reusing the stored ones avoids the
+        // hand-differenced reversal the synthetic lab hit (lab18 v5 lesson). Both stored
+        // tangents follow the pipeline convention (down - up = flow direction), so the
+        // curve leaves A downstream-first and arrives at B in the host's flow direction.
+        float ax = geometry.row()[cells[iA]];
+        float ay = geometry.col()[cells[iA]];
+        float tax = geometry.tangentRow()[cells[iA]];
+        float tay = geometry.tangentCol()[cells[iA]];
+        float bx = geometry.row()[m];
+        float by = geometry.col()[m];
+        float tbx = geometry.tangentRow()[m];
+        float tby = geometry.tangentCol()[m];
+        float chord = hypotFloat(bx - ax, by - ay);
+        if (chord < 1e-4f) return;
+        float m0r = tax * chord, m0c = tay * chord;
+        float m1r = tbx * chord, m1c = tby * chord;
+
+        // Replay cells 1..iA on the curve; s=1 at the host end. cell[0] (the host cell m)
+        // is a virtual endpoint for tangent differencing only - the host is not ours to move.
+        float[] newRow = new float[iA + 2];
+        float[] newCol = new float[iA + 2];
+        newRow[0] = bx;
+        newCol[0] = by;
+        for (int i = 1; i <= iA; i++) {
+            float s = (float) (iA - i) / (float) iA;
+            newRow[i] = Math.max(0.5f, Math.min(height - 0.5f, hermite(ax, m0r, bx, m1r, s)));
+            newCol[i] = Math.max(0.5f, Math.min(width - 0.5f, hermite(ay, m0c, by, m1c, s)));
+        }
+        // The upstream neighbour keeps its position; include it so the end tangent is centred.
+        if (iA < K) {
+            newRow[iA + 1] = geometry.row()[cells[iA + 1]];
+            newCol[iA + 1] = geometry.col()[cells[iA + 1]];
+        } else {
+            newRow[iA + 1] = 2.0f * newRow[iA] - newRow[iA - 1]; // linear extrapolation at the chain head
+            newCol[iA + 1] = 2.0f * newCol[iA] - newCol[iA - 1];
+        }
+        for (int i = 1; i <= iA; i++) {
+            geometry.row()[cells[i]] = newRow[i];
+            geometry.col()[cells[i]] = newCol[i];
+            // Tangent: centred difference on the replayed curve in the smoother's
+            // convention (down - up = flow direction). i-1 is the downstream side here,
+            // because chain index grows upstream. A reversed sign would hook the
+            // consumer hermites and flip bank asymmetry (r2 fix; family bug #2).
+            geometry.tangentRow()[cells[i]] = (newRow[i - 1] - newRow[i + 1]) * 0.5f;
+            geometry.tangentCol()[cells[i]] = (newCol[i - 1] - newCol[i + 1]) * 0.5f;
+            clampVectorLength(geometry.tangentRow(), geometry.tangentCol(), cells[i], 1.35f);
+        }
+    }
+
+    /** Median of ds[lo..hi] (inclusive); the caller guarantees hi >= lo. */
+    private static float medianOfRange(float[] ds, int lo, int hi) {
+        int cnt = hi - lo + 1;
+        if (cnt <= 0) return 0.0f;
+        float[] copy = Arrays.copyOfRange(ds, lo, hi + 1);
+        Arrays.sort(copy);
+        return copy[cnt / 2];
     }
 
     /** Keeps a centre within {@link #MAX_CENTERLINE_DISPLACEMENT_PX} of its meandered origin. */
