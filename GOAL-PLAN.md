@@ -732,3 +732,10 @@ W>173m 的河无条件被钳 ⇒ W=1000m 时 R=350m=0.35W（弯道半径小于�
 - 迁移(git mv保历史): HYDROLOGY/RIVER-REDO/SCALE-CHECKLIST/CUDA_INSTALL → docs/; README_OLD+README_OLD.zh-CN → docs/archive/; README.md L54同步指向docs/archive/。引用普查判决: 全项目外链仅README L54一处(已改), 内链零断(HYDROLOGY→RIVER-REDO三处同目录), 无图片引用; build脚本/tools/loaders/config/log4j2-dev.xml零引用。留根目录: README/LICENSE/NOTICE-THIRD-PARTY(开源惯例) + GOAL-PLAN(PokerAgent框架约定)。
 - B设计稿 docs/RIVER-CONTINUOUS-GEOMETRY.md: 拓扑D8(汇流/河网提取,不变) + 几何C²参数曲线分层, 切向/法向/曲率/河岸offset/宽度全解析导出; 新能力=曲率驱动宽度(相位锁定, 现widthModulation是自由正弦=下一个最明显的假)+河岸不对称(凹陡凸缓)+1/f^β受控粗糙谱(频段须与meander隔离)+汇口C3在此消解; 分片B1曲线层双轨只读→B2 rasterize切弧长采样(v33平滑退役为其方向场初始化)→B3 offset+曲率宽度→B4粗糙→B5汇口, 每步可玩可回退; 曲线表示三候选(倾向v33切向场积分曲线起步, 实施时数值实验定案); 评估=困难~非常困难, 几周级, B2起旧盘全废(v33盘格式8→9独立先行, 互不影响)。
 - 状态: 文档任务收尾(验证+commit后) → 转v33施工(深夜四十二稿, C路线已批): insert-tangent-v33.py → 六文件 → build → 部署 → v33盘 → lab26角点12→≤4 + lab30渲染 → max游戏内过目(验收锚=纸条)。
+## 2026-12-16 v33 切向场平滑施工完成(深夜四十二稿落地)
+- 施工: tools/insert-tangent-v33.py 外科手术 14 patch 全绿落盘——FRN x4(三处切向消费点t4c / smoothTangentField调用 / 计时LOG两行tangentSmooth相位) + CFG x2(DEFAULT 1.0f + getter) + HP x7(ALGO 32->33, DFV 8->9, TileKey字段+双构造, persist writeFloat, load readFloat, diskPath加ts段) + PROPS x1(river.tangent_smooth_footprint_widths, 模板59键, Select-String实证)。
+- 途中三起通道事故与对策: 多行replace两次格式粉碎(弃用该模式, 一律create脚本+exec单行); cmd块内逐行解析坑(多语句固化.ps1用powershell -File跑); exec通道已内嵌PowerShell勿再套-Command双层($env:被外层插值吃掉, 记忆009旧坑重踩)。锚点行前缀不一致由 fix2-patch4-v33.py 修复。
+- 预构建验证: clampVectorLength四参签名 / geometry.tangentRow访问器 / ReachShape.radius / hydrologyAnalysisHalo getter / LOG 12占位12参, 逐一实证。
+- 构建+部署: build-v33.ps1(BUILD SUCCESSFUL 1m23s); deploy-v33.ps1护栏部署(旧jar -> .bak-1214, 新jar 20261216023926 入mods, 唯一活跃确认, 防双jar共存)。
+- 施工脚本不入库(repo惯例: tools仅biome-lab与build_overworld_datapack.py tracked, v32同款施工脚本也未track); .agent/note.md 入库与否待max定。
+- 待验证环: 游戏跑生成v33盘 -> shoreline-lab read_mask 加 fmt>=9 头长113B分支 -> lab26 角点复测(S-x5165 现状12 预期<=4) -> lab30 渲染 -> max游戏内过目(验收锚=纸条)。

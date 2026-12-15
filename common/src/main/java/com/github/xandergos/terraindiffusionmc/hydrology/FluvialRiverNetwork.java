@@ -687,6 +687,13 @@ public final class FluvialRiverNetwork {
         reshapeTributaryApproach(geometry, downstream, accumulation, visible, lake, channelCells,
                 height, width);
         long t4b = System.nanoTime();
+        // [v33-tangent-smooth] footprint-scale tangent field smoothing: the display band
+        // reads piecewise-constant rational-slope platforms, and platform switches become
+        // the corner arcs that intersect into the fan lobes. Runs after C2 (its Hermite
+        // replays then get averaged like any other segment) and before stamping reads it.
+        smoothTangentField(geometry, downstream, accumulation, visible, channelCells,
+                shape.radius, widthExaggeration, n);
+        long t4c = System.nanoTime();
         // [river-redo] belt-and-suspenders: channel cells carry their confined radius even before
         // stamping merges the per-disk values (stamping below max-merges to the same number).
         for (int position = 0; position < channelCells.length; position++) {
@@ -709,9 +716,9 @@ public final class FluvialRiverNetwork {
         int visibleCount = channelCells.length;
         LOG.info("FluvialRiverNetwork.rasterizeHermiteChannels ({}, {}) n={} visible={} phases (ms): "
                         + "radius={} reachShape={} waterLevels={} centerlineGeometry={} tributaryReshape={} "
-                        + "stampChannels={} total={}",
+                        + "tangentSmooth={} stampChannels={} total={}",
                 j0, i0, n, visibleCount, millis(t0, t1), millis(t1, t2), millis(t2, t3), millis(t3, t4),
-                millis(t4, t4b), millis(t4b, t5), millis(t0, t5));
+                millis(t4, t4b), millis(t4b, t4c), millis(t4c, t5), millis(t0, t5));
     }
 
     /** Per channel cell: confined radius, depth boost, and the meander offset of its centre. */
@@ -1233,8 +1240,8 @@ public final class FluvialRiverNetwork {
 
     /**
      * [v32-tributary-merge] Shared dominant-upstream map: the largest contributing upstream
-     * channel cell of every channel cell. Both the centre-line smoother and the tributary
-     * reshape pass walk trunk chains through it.
+     * channel cell of every channel cell. The centre-line smoother, the tributary
+     * reshape pass and the tangent smoother walk trunk chains through it.
      */
     private static int[] computeDominantUpstream(int[] downstream, float[] accumulation,
                                                   boolean[] visible, int[] channelCells, int n) {
@@ -1250,6 +1257,110 @@ public final class FluvialRiverNetwork {
             }
         }
         return dominantUpstream;
+    }
+
+
+    /**
+     * [v33-tangent-smooth] Footprint-scale tangent smoothing - the fan-lobe / bracket fix.
+     *
+     * <p>The stamped tangents are hand-differenced over a two-cell window, so each D8 step
+     * direction becomes a piecewise-constant platform of rational slopes; the ~100-px display
+     * band turns every platform switch into a corner arc, and neighbouring arcs intersect
+     * into the fan lobes (the 2026-12-15 complaint: banks reading as bracketed 30-degree
+     * fans). This pass averages the tangent vectors along each channel cell's own trunk
+     * chain - downstream = the sole successor, upstream = the dominant contributor, the C2
+     * chain convention - over a Hann window sized to the cell's display footprint, then
+     * renormalises: direction = weighted sum / |weighted sum|, length = the weighted average
+     * length (geometry tangents are derivative-scaled, not unit; averaging the length keeps
+     * the hermite consumers' scaling semantics). Positions are never touched, so anchors,
+     * flow physics and cross-window determinism are preserved.</p>
+     *
+     * <p>Jacobi double buffer: every cell reads the pre-pass tangents (copied once) and
+     * writes the geometry arrays, so the result is independent of iteration order and of
+     * which analysis window computed it. On a constant platform the weighted sum is the
+     * platform vector itself - direction and length identity up to float rounding; the exact
+     * bit-equal fallback is river.tangent_smooth_footprint_widths = 0.</p>
+     */
+    private static void smoothTangentField(CenterlineGeometry geometry, int[] downstream,
+            float[] accumulation, boolean[] visible, int[] channelCells,
+            float[] radius, float widthExaggeration, int n) {
+        // [v33] 0 disables the pass entirely (bit-equal v32 stamping).
+        float widths = TerrainDiffusionConfig.riverTangentSmoothFootprintWidths();
+        if (widths <= 0.0f) return;
+        // Halo budget: the longest chain walk is a diagonal step (sqrt(2) cells per step), so
+        // cap the half-window at floor((halo-1)/sqrt(2)) chain steps; every full window then
+        // stays inside the analysis halo and reads no neighbour data. A small halo simply
+        // means a small window - graceful degradation, never an out-of-halo read.
+        int halo = TerrainDiffusionConfig.hydrologyAnalysisHalo();
+        int stepCap = (int) Math.floor((halo - 1) / Math.sqrt(2.0));
+        if (stepCap < 1) return; // degenerate halo: nothing to average over
+        int[] dominantUpstream = computeDominantUpstream(downstream, accumulation, visible, channelCells, n);
+        boolean[] onChannel = new boolean[n];
+        for (int idx : channelCells) onChannel[idx] = true;
+        // Hann kernel w(u) = 0.5(1 + cos(pi*u)), u = |step|/half in [0,1]: centre at full
+        // weight, C1-zero at the window edge, scale-invariant across window sizes. (The
+        // design note wrote 0.5(1 - cos(pi k/H)) - a sign slip that would zero the centre
+        // and peak at the edge; the classical half-Hann is used instead.) Built once per
+        // window: 1025 cosines, sub-millisecond, next to a seconds-scale tile generation.
+        float[] hann = new float[1025];
+        for (int j = 0; j <= 1024; j++) {
+            hann[j] = 0.5f * (1.0f + (float) Math.cos(Math.PI * j / 1024.0));
+        }
+        // Jacobi shadow copies: reads come from here, writes go to the geometry arrays, so
+        // smoothed neighbours never feed back within the same pass.
+        float[] oldRow = new float[n];
+        float[] oldCol = new float[n];
+        for (int idx : channelCells) {
+            oldRow[idx] = geometry.tangentRow()[idx];
+            oldCol[idx] = geometry.tangentCol()[idx];
+        }
+        for (int idx : channelCells) {
+            // Half-window in chain steps: c x display footprint radius (radiusPixels is in
+            // grid cells; footprint = radius x K in cells - no metres conversion), capped by
+            // the halo budget.
+            float displayRadius = radius[idx] * widthExaggeration;
+            int half = (int) Math.floor(widths * displayRadius);
+            if (half > stepCap) half = stepCap;
+            if (half < 1) continue; // sub-pixel footprint: nothing to average
+            float sumR = 0.0f, sumC = 0.0f, lenSum = 0.0f, wSum = 0.0f;
+            // Downstream arm (step 0 = the cell itself), then the upstream arm; the chain
+            // truncates at network edges exactly as the C2 walks do (no kernel renorm on
+            // truncation - accepted, deterministic).
+            int c = idx;
+            for (int step = 0; step <= half; step++) {
+                float w = hann[(int) (1024.0f * step / half + 0.5f)];
+                float tr = oldRow[c];
+                float tc = oldCol[c];
+                sumR += w * tr;
+                sumC += w * tc;
+                lenSum += w * (float) Math.sqrt(tr * tr + tc * tc);
+                wSum += w;
+                int dn = downstream[c];
+                if (dn < 0 || !onChannel[dn]) break;
+                c = dn;
+            }
+            c = idx;
+            for (int step = 1; step <= half; step++) {
+                int up = dominantUpstream[c];
+                if (up < 0 || !onChannel[up]) break;
+                c = up;
+                float w = hann[(int) (1024.0f * step / half + 0.5f)];
+                float tr = oldRow[c];
+                float tc = oldCol[c];
+                sumR += w * tr;
+                sumC += w * tc;
+                lenSum += w * (float) Math.sqrt(tr * tr + tc * tc);
+                wSum += w;
+            }
+            // Direction = weighted sum / |weighted sum|; length = weighted average length
+            // (design: transition segments rotate the direction, interpolate the length).
+            float norm = (float) Math.sqrt(sumR * sumR + sumC * sumC);
+            if (wSum <= 0.0f || norm < 1e-12f) continue; // degenerate window: keep the original
+            float scale = (lenSum / wSum) / norm;
+            geometry.tangentRow()[idx] = sumR * scale;
+            geometry.tangentCol()[idx] = sumC * scale;
+            clampVectorLength(geometry.tangentRow(), geometry.tangentCol(), idx, 1.35f);
+        }
     }
 
     /**

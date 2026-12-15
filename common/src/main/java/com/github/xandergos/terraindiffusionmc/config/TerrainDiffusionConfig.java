@@ -106,6 +106,9 @@ public final class TerrainDiffusionConfig {
     /** [v32] Fallback for river.tributary_merge_angle_deg: the oblique entry angle (degrees) a parallel-band tributary is re-shaped to enter its host; 0 disables the reshape pass. */
     private static final float DEFAULT_TRIBUTARY_MERGE_ANGLE_DEG = 30.0f;
 
+    /** [v33] Fallback for river.tangent_smooth_footprint_widths: tangent smoothing window in display footprints; 0 disables the pass. */
+    private static final float DEFAULT_RIVER_TANGENT_SMOOTH_FOOTPRINT_WIDTHS = 1.0f;
+
     static {
         loadDefaults();
         Path configPath = resolveConfigPath();
@@ -654,6 +657,12 @@ public final class TerrainDiffusionConfig {
     public static float riverTributaryMergeAngleDeg() {
         return readFloatInRange("river.tributary_merge_angle_deg",
                 DEFAULT_TRIBUTARY_MERGE_ANGLE_DEG, 0.0f, 89.0f);
+    }
+
+    /** [v33] Footprint-scale tangent smoothing window in display radii; 0 disables the pass (v32 stamping). */
+    public static float riverTangentSmoothFootprintWidths() {
+        return readFloatInRange("river.tangent_smooth_footprint_widths",
+                DEFAULT_RIVER_TANGENT_SMOOTH_FOOTPRINT_WIDTHS, 0.0f, 8.0f);
     }
 
     /** [v31] Cut (outer) bank radius modulation amplitude (fraction of display radius). */
