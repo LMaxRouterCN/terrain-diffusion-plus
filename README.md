@@ -51,7 +51,7 @@ pr很麻烦,我可能要把我写的注释都转成英文,或者都删掉,这真
 
 # 开发
 
-项目根目录那个`terrain-diffusion-models`的符号链接指向我的游戏实例根目录的`terrain-diffusion-models`文件夹,里面就是初始化时下载的以及游戏运行时需要的那几个模型文件,详细细节请见此项目根目录的`README_OLD.md`
+项目根目录那个`terrain-diffusion-models`的符号链接指向我的游戏实例根目录的`terrain-diffusion-models`文件夹,里面就是初始化时下载的以及游戏运行时需要的那几个模型文件,详细细节请见`docs/archive/README_OLD.md`
 
 ## carver_altitudes.json（雕刻器高度规则，用户可编辑）
 
