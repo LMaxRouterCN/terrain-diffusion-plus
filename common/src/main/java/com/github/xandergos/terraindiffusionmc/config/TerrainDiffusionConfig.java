@@ -106,8 +106,10 @@ public final class TerrainDiffusionConfig {
     /** [v32] Fallback for river.tributary_merge_angle_deg: the oblique entry angle (degrees) a parallel-band tributary is re-shaped to enter its host; 0 disables the reshape pass. */
     private static final float DEFAULT_TRIBUTARY_MERGE_ANGLE_DEG = 30.0f;
 
-    /** [v33] Fallback for river.tangent_smooth_footprint_widths: tangent smoothing window in display footprints; 0 disables the pass. */
-    private static final float DEFAULT_RIVER_TANGENT_SMOOTH_FOOTPRINT_WIDTHS = 1.0f;
+    /** [v33] Fallback for river.tangent_smooth_footprint_widths: tangent smoothing window in display footprints; 0 disables the pass (v32 stamping). [v34] default 0.0: the centreline spline pass re-derives tangents from smoothed positions, so the v33 tangent smoothing is opt-in. */
+    private static final float DEFAULT_RIVER_TANGENT_SMOOTH_FOOTPRINT_WIDTHS = 0.0f;
+    /** [v34] Fallback for river.centerline_spline_cutoff_widths: centreline spline window in display footprints; 0 disables the pass. */
+    private static final float DEFAULT_RIVER_CENTERLINE_SPLINE_CUTOFF_WIDTHS = 3.5f;
 
     static {
         loadDefaults();
@@ -663,6 +665,11 @@ public final class TerrainDiffusionConfig {
     public static float riverTangentSmoothFootprintWidths() {
         return readFloatInRange("river.tangent_smooth_footprint_widths",
                 DEFAULT_RIVER_TANGENT_SMOOTH_FOOTPRINT_WIDTHS, 0.0f, 8.0f);
+    }
+    /** [v34] Centreline spline cutoff window in display footprints; 0 disables the pass (bit-equal v33 fallback). */
+    public static float riverCenterlineSplineCutoffWidths() {
+        return readFloatInRange("river.centerline_spline_cutoff_widths",
+                DEFAULT_RIVER_CENTERLINE_SPLINE_CUTOFF_WIDTHS, 0.0f, 12.0f);
     }
 
     /** [v31] Cut (outer) bank radius modulation amplitude (fraction of display radius). */

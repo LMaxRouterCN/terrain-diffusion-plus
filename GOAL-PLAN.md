@@ -739,3 +739,10 @@ W>173m 的河无条件被钳 ⇒ W=1000m 时 R=350m=0.35W（弯道半径小于�
 - 构建+部署: build-v33.ps1(BUILD SUCCESSFUL 1m23s); deploy-v33.ps1护栏部署(旧jar -> .bak-1214, 新jar 20261216023926 入mods, 唯一活跃确认, 防双jar共存)。
 - 施工脚本不入库(repo惯例: tools仅biome-lab与build_overworld_datapack.py tracked, v32同款施工脚本也未track); .agent/note.md 入库与否待max定。
 - 待验证环: 游戏跑生成v33盘 -> shoreline-lab read_mask 加 fmt>=9 头长113B分支 -> lab26 角点复测(S-x5165 现状12 预期<=4) -> lab30 渲染 -> max游戏内过目(验收锚=纸条)。
+## 2026-12-17 v34 中心线样条施工完成(位置层正攻扇形河岸)
+- v33 判决先行(记忆134): 切向场平滑机械生效(116,678 mask px差, log 6-30ms/盘)但角点晶格无效(23→21, 坐标±1px): 量纲上Hermite基切向项对路径位移上限4/27×1.35≈0.4px, 水边线轮廓本体不动; mask差异主体=reachShape谷地肩层。教训: 动手前量纲检查(扰动幅度vs特征尺寸, 差一个量级即弃)。角点间距28-46px≈胶囊链周期, 现行位置平滑=archive29无密集重采样版 → 嫌疑转向中心线位置层, v34 应运而生。
+- 施工(自工作区diff重建; 施工会话断于commit前, 本会话接手补档): FRN +276 — smoothCenterlineSpline位置层pass插3-pass核之后C2之前: 每channel cell做Hann加权局部三次拟合(15矩累加器+4x6增广正规方程+全Gauss-Jordan部分主元消元, 近奇异pivot<1e-12软失败保v33位置); 汇流点(入度≥2)以ANCHOR_PIN_WEIGHT=1e6插值锚定(实测真值不被平均掉); 每写钳位MAX_SPLINE_DISPLACEMENT_PX=10px(D8折叠实测~10px@~35px周期lab31, 比meander振幅低一量级); 窗口走读只读shadow copy(Jacobi纪律, 跨tile决定论无接缝), 窗口步数受halo预算约束; 拟合后切向从平滑位置重推(中心差分+clamp1.35)→v33切向平滑默认1.0→0.0改opt-in; setClampedCenter参数化maxDisplacementPx(3-pass核仍2.5px); LOG加centerlineSpline相位。HP: ALGO 33→34, 盘格式DFV 9→10(identity block+ccs float, 旧盘全量重生成), TileKey+diskPath -ccs段+读写校验同步。CFG: 新键river.centerline_spline_cutoff_widths默认3.5(范围0-12, 0=禁用=位级回退v33)。PROPS: 双键同步+中英注释。
+- 构建网络战役: gradle插件解析死=mixin 0.7-SNAPSHOT元数据拉取, 根因OS级DNS间歇死~50%(UnknownHost与200交替); 战法=DoH(doh.pub)解析4域真IP→hosts临时钉行(tools/pin-hosts-v34.ps1: Copy备份+try/finally整文件回退+flushdns)→嵌套跑build-v34.ps1→BUILD SUCCESSFUL(内层:forge:build 56s)→finally自动还原hosts。方案两次实证(12-11 v26, 12-17 v34), 定式。
+- 部署: deploy-v34.ps1三护栏全过(旧jar在+新jar在+活跃lmaxs jar恰1), v33→.bak-1217, 新jar 20261217033058入mods; 备份链v29/v31/v32/1214/1217。
+- 施工脚本不入库(repo惯例); HydrologyProvider.java.bak-20261217(施工备份)不入库待清理; .agent/note.md入库与否仍挂账。
+- 待验证环: max开游戏v34盘 → 首启查backfill新键自播种(实例config只读, 禁整文件覆盖) → shoreline-lab read_mask适配fmt>=10(头长推测113+4=117B, 实测定) → lab26角点复测(现状21, 预期≤4; 辫状坝/并行细带豁免) → lab30/32渲染对比 → max游戏内过目(验收锚=纸条原话)。

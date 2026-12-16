@@ -44,6 +44,15 @@ public final class FluvialRiverNetwork {
     private static final float MIN_CHANNEL_RADIUS_M = 0.75f;
     private static final float MAX_CHANNEL_RADIUS_M = 500.0f;
     private static final float MAX_CENTERLINE_DISPLACEMENT_PX = 2.5f; // [v30-corner-rounding 2026-12-11] 0.48 px pinned each centre to its D8 cell, so the 3-pass kernel could never round the quantised 45-degree corners and stamped shorelines came out as exact staircase diagonals (fan-seam root). 2.5 px rounds the ~1-cell Bresenham zigzag yet stays far below channel spacing.
+    /** [v34-centerline-spline] Position budget of the spline pass, measured from the same
+     * meandered origin as the 3-pass leash. The D8 lattice folds the true valley line by
+     * ~10 px at a ~35 px period (lab31); 10 px lets the cubic fit flatten that fold while
+     * staying an order below the meander amplitudes it must preserve. */
+    private static final float MAX_SPLINE_DISPLACEMENT_PX = 10.0f;
+    /** [v34-centerline-spline] Pin weight of a confluence anchor inside a fit window. Real
+     * bends are anchored truth and D8 pseudo-bends are noise; 1e6 against Hann weights of
+     * O(1) turns the anchor into an interpolator the local cubic must pass through. */
+    private static final double ANCHOR_PIN_WEIGHT = 1e6;
     // [river-redo] Width-to-depth ratio is a live function of the reach, not a constant: wide
     // shallow trunks on gentle slopes, narrow deep mountain steps. WDR_BASE is the same base the
     // old constant used (natural rivers ~10-40); the discharge term follows downstream hydraulic
@@ -681,6 +690,17 @@ public final class FluvialRiverNetwork {
                 seed, i0, j0, surface, downstream, accumulation, visible, channelCells,
                 shape.offsetRow, shape.offsetCol, height, width, pixelSizeM);
         long t4 = System.nanoTime();
+        // [v34-centerline-spline] position-layer centreline smoothing - the fan-seam root fix
+        // (lab26/30/31/32): the D8 lattice folds the true valley line into ~35 px direction
+        // runs; the v30 3-pass kernel rounds the 1-cell Bresenham zigzag but the run-scale
+        // fold passes straight through, and the stamped shoreline reproduces it as fan lobes.
+        // Runs after the 3-pass kernel and before C2, whose Hermite replays then read a
+        // smooth centreline. Tangents are re-derived from the smoothed positions inside the
+        // pass, so river.tangent_smooth_footprint_widths defaults to 0 from v34.
+        smoothCenterlineSpline(geometry, downstream, accumulation, visible, channelCells,
+                shape.offsetRow, shape.offsetCol, shape.radius, widthExaggeration,
+                height, width, n);
+        long t4a = System.nanoTime();
         // [v32-tributary-merge] C2 (lab18 v4/v5): re-shape parallel-band confluences - the
         // display centreline only - onto an oblique Hermite entry, before stamping reads it.
         // Physical chain (flow, accumulation, water levels, depth) untouched; config 0 disables.
@@ -715,10 +735,10 @@ public final class FluvialRiverNetwork {
         long t5 = System.nanoTime();
         int visibleCount = channelCells.length;
         LOG.info("FluvialRiverNetwork.rasterizeHermiteChannels ({}, {}) n={} visible={} phases (ms): "
-                        + "radius={} reachShape={} waterLevels={} centerlineGeometry={} tributaryReshape={} "
+                        + "radius={} reachShape={} waterLevels={} centerlineGeometry={} centerlineSpline={} tributaryReshape={} "
                         + "tangentSmooth={} stampChannels={} total={}",
                 j0, i0, n, visibleCount, millis(t0, t1), millis(t1, t2), millis(t2, t3), millis(t3, t4),
-                millis(t4, t4b), millis(t4b, t4c), millis(t4c, t5), millis(t0, t5));
+                millis(t4, t4a), millis(t4a, t4b), millis(t4b, t4c), millis(t4c, t5), millis(t0, t5));
     }
 
     /** Per channel cell: confined radius, depth boost, and the meander offset of its centre. */
@@ -1199,7 +1219,7 @@ public final class FluvialRiverNetwork {
                     col = passSourceCol[idx] * 0.38f
                             + passSourceCol[up] * 0.31f + passSourceCol[down] * 0.31f;
                 }
-                setClampedCenter(passTargetRow, passTargetCol, idx, row, col, offsetRow, offsetCol, height, width);
+                setClampedCenter(passTargetRow, passTargetCol, idx, row, col, offsetRow, offsetCol, height, width, MAX_CENTERLINE_DISPLACEMENT_PX); // [v34] 3-pass leash unchanged; the spline pass passes its own budget
             });
             float[] swap = sourceRow;
             sourceRow = targetRow;
@@ -1236,6 +1256,247 @@ public final class FluvialRiverNetwork {
             clampVectorLength(tangentRow, tangentCol, idx, 1.35f);
         });
         return new CenterlineGeometry(sourceRow, sourceCol, targetRow, targetCol);
+    }
+    // [v34-centerline-spline] scratch layout for the local cubic fit: 15 moment
+    // accumulators (Hann-weighted sums of 1, u..u^6, u^k*row, u^k*col), then the 4x6
+    // augmented normal-equation matrix, then the two u=0 fit coefficients.
+    private static final int ACC_SW = 0, ACC_SWU = 1, ACC_SWU2 = 2, ACC_SWU3 = 3,
+            ACC_SWU4 = 4, ACC_SWU5 = 5, ACC_SWU6 = 6,
+            ACC_SWR = 7, ACC_SWUR = 8, ACC_SWU2R = 9, ACC_SWU3R = 10,
+            ACC_SWC = 11, ACC_SWUC = 12, ACC_SWU2C = 13, ACC_SWU3C = 14,
+            ACC_MATRIX = 16, ACC_FIT_ROW = 40, ACC_FIT_COL = 41, ACC_TOTAL = 42;
+    /**
+     * [v34-centerline-spline] Position-layer centreline smoothing - the fan-seam root fix
+     * (lab26/30/31/32). The D8 lattice folds the true valley line into ~35 px direction
+     * runs; the v30 3-pass kernel rounds the 1-cell zigzag but the run-scale fold passes
+     * straight through, and stamping reproduces it as the fan-seam shoreline. This pass
+     * refits every position with a Hann-weighted local cubic along the chain: the fold
+     * flattens (it is below window-scale curvature) while real bends survive. Confluence
+     * cells (in-degree >= 2) are pinned with ANCHOR_PIN_WEIGHT so the fit interpolates
+     * them; every write is clamped to MAX_SPLINE_DISPLACEMENT_PX, an order below the
+     * meander amplitudes it must preserve. Window walks read the shadow copy only and
+     * stay inside the analysis halo (stepCap), so two tiles sharing a cell compute
+     * identical fits - no cross-tile seams. Setting river.centerline_spline_cutoff_widths
+     * to 0 disables the pass (bit-equal v33); degenerate windows soft-fail to the
+     * unsmoothed position.
+     */
+    private static void smoothCenterlineSpline(CenterlineGeometry geometry, int[] downstream,
+            float[] accumulation, boolean[] visible, int[] channelCells,
+            float[] offsetRow, float[] offsetCol, float[] radius, float widthExaggeration,
+            int height, int width, int n) {
+        // [v34] 0 disables the pass entirely (bit-equal v33 stamping).
+        float cutoff = TerrainDiffusionConfig.riverCenterlineSplineCutoffWidths();
+        if (cutoff <= 0.0f) return;
+        // Halo budget, the v33 contract: the longest chain walk costs a diagonal step
+        // (sqrt(2) cells), so the half-window is capped in chain steps and every full
+        // window stays inside the analysis halo - graceful degradation, never an
+        // out-of-halo read.
+        int halo = TerrainDiffusionConfig.hydrologyAnalysisHalo();
+        int stepCap = (int) Math.floor((halo - 1) / Math.sqrt(2.0));
+        if (stepCap < 2) return; // degenerate halo: no window to fit over
+        int[] dominantUpstream = computeDominantUpstream(downstream, accumulation, visible, channelCells, n);
+        boolean[] onChannel = new boolean[n];
+        for (int idx : channelCells) onChannel[idx] = true;
+        // Confluence anchors: in-degree >= 2 (two or more visible channel cells point at
+        // the same downstream), counted once over the downstream pointers, O(channelCells).
+        int[] indegree = new int[n];
+        for (int idx : channelCells) {
+            int down = downstream[idx];
+            if (down >= 0 && visible[down] && onChannel[down]) indegree[down]++;
+        }
+        // Hann kernel, shared shape with the v33 tangent smoother: w(u) = 0.5(1+cos(pi u))
+        // sampled at 1025 points, C1-zero at the window edge, scale-invariant.
+        float[] hann = new float[1025];
+        for (int j = 0; j <= 1024; j++) {
+            hann[j] = 0.5f * (1.0f + (float) Math.cos(Math.PI * j / 1024.0));
+        }
+        // Jacobi shadow copies, the v33 discipline: fits read pre-pass positions, writes
+        // go to the geometry arrays - order-independent and halo-deterministic.
+        float[] oldRow = new float[n];
+        float[] oldCol = new float[n];
+        for (int idx : channelCells) {
+            oldRow[idx] = geometry.row()[idx];
+            oldCol[idx] = geometry.col()[idx];
+        }
+        // [v34] per-cell fit windows start below.
+        // Per-thread workspace (layout constants above). ThreadLocal so the per-cell
+        // hot loop allocates nothing - the memory-churn guard.
+        ThreadLocal<double[]> scratchLocal = ThreadLocal.withInitial(() -> new double[ACC_TOTAL]);
+        int channelCount = channelCells.length;
+        HydrologyParallel.forEachTask(channelCount, position -> {
+            int idx = channelCells[position];
+            if (indegree[idx] >= 2) return; // confluence anchor: measured truth stays put
+            // Half-window in chain steps, the v33 scale: c x display footprint radius
+            // (radius is in grid cells; footprint = radius x K in cells), capped by halo.
+            float displayRadius = radius[idx] * widthExaggeration;
+            int half = (int) Math.floor(cutoff * displayRadius);
+            if (half > stepCap) half = stepCap;
+            if (half < 2) return; // too few samples for a cubic: keep the v33 position
+            double[] scratch = scratchLocal.get();
+            if (fitWindowCubic(scratch, idx, hann, half, downstream, dominantUpstream,
+                    onChannel, indegree, oldRow, oldCol)) {
+                // u = 0 coefficient of the fitted cubic, clamped to the spline budget.
+                setClampedCenter(geometry.row(), geometry.col(), idx,
+                        (float) scratch[ACC_FIT_ROW], (float) scratch[ACC_FIT_COL],
+                        offsetRow, offsetCol, height, width, MAX_SPLINE_DISPLACEMENT_PX);
+            }
+        });
+        // [v34] tangents are re-derived below from the smoothed positions.
+        // Positions changed, so tangents must follow: re-derive them from the smoothed
+        // positions with the 3-pass scheme (central difference where both neighbours are
+        // visible, one-sided at chain ends), then re-apply the arc-length clamp. The
+        // forEachTask barrier guarantees the reads see the fully written positions.
+        HydrologyParallel.forEachTask(channelCount, position -> {
+            int idx = channelCells[position];
+            int up = dominantUpstream[idx];
+            int down = downstream[idx];
+            boolean hasUp = up >= 0 && visible[up];
+            boolean hasDown = down >= 0 && visible[down];
+            if (hasUp && hasDown) {
+                geometry.tangentRow()[idx] = (geometry.row()[down] - geometry.row()[up]) * 0.50f;
+                geometry.tangentCol()[idx] = (geometry.col()[down] - geometry.col()[up]) * 0.50f;
+            } else if (hasDown) {
+                geometry.tangentRow()[idx] = geometry.row()[down] - geometry.row()[idx];
+                geometry.tangentCol()[idx] = geometry.col()[down] - geometry.col()[idx];
+            } else if (hasUp) {
+                geometry.tangentRow()[idx] = geometry.row()[idx] - geometry.row()[up];
+                geometry.tangentCol()[idx] = geometry.col()[idx] - geometry.col()[up];
+            }
+            clampVectorLength(geometry.tangentRow(), geometry.tangentCol(), idx, 1.35f);
+        });
+    }
+
+    /**
+     * [v34] Accumulates the Hann-weighted cubic window for cell idx; the solve lives in
+     * solveSymmetric4. The walk mirrors the v33 tangent windows exactly - downstream arm
+     * at positive u, dominant-upstream arm at negative u, same onChannel guards, same
+     * truncation at network edges - so both smoothers share one notion of the chain
+     * through idx. A confluence met inside either arm is measured truth: it takes
+     * ANCHOR_PIN_WEIGHT instead of the Hann weight, so the fit interpolates junctions
+     * instead of averaging them away. Returns false on degenerate windows (fewer than
+     * 4 samples, or a singular normal matrix); the caller then keeps the v33 position.
+     * On true, the u = 0 coefficients sit in ACC_FIT_ROW / ACC_FIT_COL.
+     */
+    private static boolean fitWindowCubic(double[] scratch, int idx, float[] hann, int half,
+            int[] downstream, int[] dominantUpstream, boolean[] onChannel,
+            int[] indegree, float[] oldRow, float[] oldCol) {
+        // Zero the 15 moment accumulators; the solver rebuilds the matrix block.
+        Arrays.fill(scratch, 0, ACC_MATRIX, 0.0);
+        // Centre sample: u = 0, full Hann weight (hann[0] = 1).
+        accumulateWindowCell(scratch, 0.0, hann[0], oldRow[idx], oldCol[idx]);
+        int points = 1;
+        // Downstream arm: u = step / half in (0, 1]; a confluence met on the arm is
+        // pinned exactly like on the upstream arm below - measured truth stays put.
+        int c = idx;
+        for (int step = 1; step <= half; step++) {
+            int dn = downstream[c];
+            if (dn < 0 || !onChannel[dn]) break;
+            c = dn;
+            double w = indegree[c] >= 2 ? ANCHOR_PIN_WEIGHT
+                    : hann[(int) (1024.0f * step / half + 0.5f)];
+            accumulateWindowCell(scratch, (double) step / half, w, oldRow[c], oldCol[c]);
+            points++;
+        }
+        // Upstream arm along the dominant trunk: u = -step / half, mirrored guards.
+        c = idx;
+        for (int step = 1; step <= half; step++) {
+            int up = dominantUpstream[c];
+            if (up < 0 || !onChannel[up]) break;
+            c = up;
+            // Anchor met on the arm: pin it instead of Hann-weighting it.
+            double w = indegree[c] >= 2 ? ANCHOR_PIN_WEIGHT
+                    : hann[(int) (1024.0f * step / half + 0.5f)];
+            accumulateWindowCell(scratch, -(double) step / half, w, oldRow[c], oldCol[c]);
+            points++;
+        }
+        // A cubic needs four coefficients; a shorter window adds no information.
+        if (points < 4) return false;
+        return solveSymmetric4(scratch);
+    }
+
+    /**
+     * [v34] One sample into the moment accumulators. The Gram matrix needs the
+     * Hann-weighted powers of u from degree 0 to 6; the right-hand sides need
+     * degrees 0 to 3 weighted by row and by col. The degree-3 moments are not
+     * optional: full Gauss-Jordan elimination mixes the highest order into
+     * every coefficient, including the value the fit is taken at, u = 0.
+     */
+    private static void accumulateWindowCell(double[] scratch, double u, double w,
+            float r, float c) {
+        double wu = w * u;
+        double u2 = u * u;
+        double u3 = u2 * u;
+        double u4 = u2 * u2;
+        double u5 = u4 * u;
+        double u6 = u3 * u3;
+        scratch[ACC_SW] += w;
+        scratch[ACC_SWU] += wu;
+        scratch[ACC_SWU2] += wu * u;
+        scratch[ACC_SWU3] += wu * u2;
+        scratch[ACC_SWU4] += wu * u3;
+        scratch[ACC_SWU5] += wu * u4;
+        scratch[ACC_SWU6] += wu * u5;
+        scratch[ACC_SWR] += w * r;
+        scratch[ACC_SWUR] += wu * r;
+        scratch[ACC_SWU2R] += wu * u * r;
+        scratch[ACC_SWU3R] += wu * u2 * r;
+        scratch[ACC_SWC] += w * c;
+        scratch[ACC_SWUC] += wu * c;
+        scratch[ACC_SWU2C] += wu * u * c;
+        scratch[ACC_SWU3C] += wu * u2 * c;
+    }
+
+    /**
+     * [v34] Assembles the 4x6 augmented normal-equation block from the moment
+     * accumulators and solves it with full Gauss-Jordan elimination (partial
+     * pivoting, both right-hand sides riding along in the same rows). A
+     * near-singular window (pivot magnitude below 1e-12) returns false and the
+     * caller keeps the v33 position. On success the block is fully reduced, so
+     * row 0 carries the constant coefficients - the cubic values at u = 0.
+     */
+    private static boolean solveSymmetric4(double[] scratch) {
+        // Row k: [ Sw u^(k+j) for j = 0..3 | Sw u^k * row | Sw u^k * col ].
+        for (int k = 0; k < 4; k++) {
+            int base = ACC_MATRIX + k * 6;
+            for (int j = 0; j < 4; j++) {
+                scratch[base + j] = scratch[ACC_SW + k + j];
+            }
+            scratch[base + 4] = scratch[ACC_SWR + k];
+            scratch[base + 5] = scratch[ACC_SWC + k];
+        }
+        // [v34] Partial-pivot elimination follows.
+        for (int col = 0; col < 4; col++) {
+            // Partial pivot: the largest remaining entry in this column.
+            int pivot = col;
+            double best = Math.abs(scratch[ACC_MATRIX + col * 6 + col]);
+            for (int row = col + 1; row < 4; row++) {
+                double mag = Math.abs(scratch[ACC_MATRIX + row * 6 + col]);
+                if (mag > best) { best = mag; pivot = row; }
+            }
+            if (best < 1e-12) return false; // near-singular window
+            if (pivot != col) { // swap whole augmented rows
+                for (int j = 0; j < 6; j++) {
+                    int a = ACC_MATRIX + col * 6 + j;
+                    int b = ACC_MATRIX + pivot * 6 + j;
+                    double t = scratch[a]; scratch[a] = scratch[b]; scratch[b] = t;
+                }
+            }
+            // Scale row col to unit pivot then wipe the column from other rows.
+            double pv = scratch[ACC_MATRIX + col * 6 + col];
+            for (int j = 0; j < 6; j++) scratch[ACC_MATRIX + col * 6 + j] /= pv;
+            for (int q = 0; q < 4; q++) {
+                if (q == col) continue;
+                double f = scratch[ACC_MATRIX + q * 6 + col];
+                if (f == 0.0) continue;
+                for (int j = 0; j < 6; j++) {
+                    scratch[ACC_MATRIX + q * 6 + j] -= f * scratch[ACC_MATRIX + col * 6 + j];
+                }
+            }
+        }
+        // Fully reduced: row 0 holds the constant coefficients at u = 0.
+        scratch[ACC_FIT_ROW] = scratch[ACC_MATRIX + 4];
+        scratch[ACC_FIT_COL] = scratch[ACC_MATRIX + 5];
+        return true;
     }
 
     /**
@@ -1577,18 +1838,19 @@ public final class FluvialRiverNetwork {
         return copy[cnt / 2];
     }
 
-    /** Keeps a centre within {@link #MAX_CENTERLINE_DISPLACEMENT_PX} of its meandered origin. */
+    /** Keeps a centre within {@code maxDisplacementPx} of its meandered origin: the 3-pass kernel
+     * leashes at MAX_CENTERLINE_DISPLACEMENT_PX, the v34 spline pass at MAX_SPLINE_DISPLACEMENT_PX. */
     private static void setClampedCenter(float[] rows, float[] cols, int idx,
                                          float row, float col, float[] offsetRow, float[] offsetCol,
-                                         int height, int width) {
+                                         int height, int width, float maxDisplacementPx) {
         int originRowIndex = idx / width;
         float originRow = originRowIndex + 0.5f + offsetRow[idx];
         float originCol = idx - originRowIndex * width + 0.5f + offsetCol[idx];
         float dr = row - originRow;
         float dc = col - originCol;
         float inverseLength = invLength(dr, dc);
-        if (inverseLength > 0.0f && 1.0f / inverseLength > MAX_CENTERLINE_DISPLACEMENT_PX) {
-            float scale = MAX_CENTERLINE_DISPLACEMENT_PX * inverseLength;
+        if (inverseLength > 0.0f && 1.0f / inverseLength > maxDisplacementPx) {
+            float scale = maxDisplacementPx * inverseLength;
             row = originRow + dr * scale;
             col = originCol + dc * scale;
         }
