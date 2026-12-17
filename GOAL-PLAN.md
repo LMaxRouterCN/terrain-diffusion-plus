@@ -746,3 +746,21 @@ W>173m 的河无条件被钳 ⇒ W=1000m 时 R=350m=0.35W（弯道半径小于�
 - 部署: deploy-v34.ps1三护栏全过(旧jar在+新jar在+活跃lmaxs jar恰1), v33→.bak-1217, 新jar 20261217033058入mods; 备份链v29/v31/v32/1214/1217。
 - 施工脚本不入库(repo惯例); HydrologyProvider.java.bak-20261217(施工备份)不入库待清理; .agent/note.md入库与否仍挂账。
 - 待验证环: max开游戏v34盘 → 首启查backfill新键自播种(实例config只读, 禁整文件覆盖) → shoreline-lab read_mask适配fmt>=10(头长推测113+4=117B, 实测定) → lab26角点复测(现状21, 预期≤4; 辫状坝/并行细带豁免) → lab30/32渲染对比 → max游戏内过目(验收锚=纸条原话)。
+## 2026-12-18 v35 纵剖面优先根修设计稿(隔板案正修, max轮306批文"按最贴近现实最完美的解法开干")
+- 病灶链(记忆141+校准日志+lab37c钢琴谱): channelSlope=L2124相邻格差分(地板5e-5) -> 谷底纵剖面500-1500m近死平段周期出现 -> WDR=20*(A/100)^0.1*(S/0.05)^0.3无钳位 -> 平段WDR约2 vs 正常11 -> 深度差5-8倍交替 -> 盖章channelDepth滑动max(主河正负64.5格)把浅段啃成隔板/深段伪深池 -> 方波深度.
+- 根修=坡度基线从一步差分改为河段基线: 新reachSlope双向走链(下游downstream+上游dominantUpstream, 复用C2链约定和computeDominantUpstream助手), 每侧最多baseline/2, 坡度=(两侧落差和)/(两侧距离和), 停条件=出链/不可见/遇湖/步帽floor((halo-1)/sqrt(2))/基线满. 遇湖停: 湖面平会拖地板, 停湖缘读区域坡度是诚实近似. 地板5e-5保留(legacy语义; slope=0比地板更炸WDR: 1e-5->WDR1.55->深56m不可放). 剖面源=无freeboard水位趟(见下).
+- 参数链(全部实证): nativeResolution=30m/px(world_pipeline_config.json), max世界scale2->15m/px; halo默认128格=1920m; 步帽89步/向; 基线默认2000m=每侧1000m=67格<89帽安全(scale1下33格); 平段500-1500m被双向跨度覆盖; 用户调大基线受halo先截=优雅降级(文档写明, v34-audit同款先例).
+- P0/P1双趟解freeboard环: 现行freeboard吃depth(解水位L1072), depth吃坡度, 坡度若吃水位则成环. 修法: 管线重排 shapeReaches -> P0=solveWaterLevels(freeboardScale=0, 无freeboard剖面) -> depth=channelDepths(坡度源改为P0剖面双向基线) -> log校准 -> P1=solveWaterLevels(freeboardScale=1, 真水位) -> 样条/C2 -> 盖章. freeboardScale参数化进solveWaterLevels, 全机器(采样/单调强制/6趟平滑)复用, 双跑代价毫秒级(每窗几百万次排序级运算).
+- depth语义: channelDepths坡度源改P0基线坡度; channelSlope(L2124-2132)退役删除; logChannelCalibration同步改读reachSlope(日志诚实).
+- ts删除bundle(已批"如果重复就整个删了", A/B证明ts两头被样条和隔板修复覆盖; 且DEFAULT=0.0现行生产已禁用, 删除=零行为变化纯清理): FRN调用块L710-716+相位LOG槽L737-741+方法体L1545-1625+完整javadoc(锚点定位); CFG L109-110常量+L664-667getter; HP L59字段+L243/250构造+L398/468读写+L506路径ts段; PROPS模板ts键行+注释行. computeDominantUpstream保留(C2+本案双向走链共用).
+- 缓存身份: ALGO 34->35, DFV 10->11, TileKey ts字段槽位原位替换为reachSlopeBaselineM(float), 路径段"-ts.."->"-rb..", 新键river.reach_slope_baseline_m默认2000(min 50)进模板(键数守恒: 删ts加reach).
+- 修法A(channelDepths后沿链窗口均值)作废: 根修落地则A=死代码(症状源头已灭).
+- 风险表: (1)基线坡度系统性小于逐格坡度->深度整体变浅(坡度除3->WDR*1.39->深/1.39; 平段WDR 2->约7, 正常段11->约8, 对比度5-8x->约1.1x, 方波灭) (2)源头/湖缘短跨噪声(地板托底+退0.001) (3)伪深池消失=预期(隔板的另一半) (4)基线2000是首值, 校准日志slope列变化后可回调.
+- 验证环: build -> 部署 -> v35盘 -> lab37c钢琴谱复验(方波消失=坝灭) -> max游戏内过目(验收锚=纸条).
+- 施工: insert-reach-v35.py外科手术(锚点assert/CRLF保真, v33/v34工艺), 设计稿先行, 序: 脚本 -> build -> deploy护栏 -> 验证环.
+## 2026-12-18 v35 纵剖面根修施工完成(隔板案正修, max 轮306批文)
+- 施工: tools/insert-reach-v35.py 外科手术 49 ops 全绿落盘——FRN x15(FRN-1 ts调用+t4c删 / FRN-2 管线重排 P0+基线坡度depth+P1 / FRN-3 相位LOG槽 / FRN-4abc solveWaterLevels freeboardScale参数化+freeboard门 / FRN-5ab channelDepths签名+reachSlope / FRN-6ab channelSlope退役->reachSlope双向走链+stepDistanceM / FRN-7abc 校准javadoc/签名/slope源 / FRN-8 ts方法brace-match删除 / FRN-9/FRN-10 注释语义) + CFG x2(DEFAULT_RIVER_REACH_SLOPE_BASELINE_M=2000f + getter) + HP x9(ALGO 34->35, DFV 10->11, TileKey ts字段原位换rb, 双构造, 读校验/写盘, 路径段-ts->-rb, 注释x2) + PROPS x1(ts键->river.reach_slope_baseline_m, 键数守恒60); 残留断言全绿(reachSlope=5/stepDistanceM=3/freeboardScale=5, tangent词根四文件清零), 原件备份 tools/backup-v35-src/.
+- 途中两锚修正: FRN-8前置断言预设ts总数3, 实测2(javadoc不提自己名), preflight-v35.py全场锚预检后改==1; HP-4/5锚凭记忆多写'[v31] three freedoms +'段, 手术fail-safe拦停零落盘, fix-hp45.py实测全文落地修正. 教训: 锚带注释段必须实测全文, 不能凭记忆.
+- 构建+部署: build-prep-v35.py 全仓254文件悬空引用零 -> build-deploy-v35.py(env四件套 + :forge:build --offline同步等待) BUILD SUCCESSFUL 42s; 坑: dict(os.environ)拷贝丢大小写不敏感性, 本机路径键实为PATH, KeyError后改探测式(长期记忆145); jar 20261218044850(8200224B)入TEST实例mods, 旧v34(20261217033058)转.bak-v35.
+- 施工脚本不入库(repo惯例, v33/v34同款); HydrologyProvider.java.bak-20261217仍挂账待清理; .agent/note.md入库与否仍挂.
+- 待验证环: max开游戏生成v35盘 -> lab37c钢琴谱复验(D:\temp\lab37c-slice.py, 方波消失=坝灭) -> max游戏内过目(验收锚=纸条).

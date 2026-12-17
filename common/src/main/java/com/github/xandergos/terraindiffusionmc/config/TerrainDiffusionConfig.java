@@ -106,8 +106,8 @@ public final class TerrainDiffusionConfig {
     /** [v32] Fallback for river.tributary_merge_angle_deg: the oblique entry angle (degrees) a parallel-band tributary is re-shaped to enter its host; 0 disables the reshape pass. */
     private static final float DEFAULT_TRIBUTARY_MERGE_ANGLE_DEG = 30.0f;
 
-    /** [v33] Fallback for river.tangent_smooth_footprint_widths: tangent smoothing window in display footprints; 0 disables the pass (v32 stamping). [v34] default 0.0: the centreline spline pass re-derives tangents from smoothed positions, so the v33 tangent smoothing is opt-in. */
-    private static final float DEFAULT_RIVER_TANGENT_SMOOTH_FOOTPRINT_WIDTHS = 0.0f;
+    /** [v35-profile-first 2026-12-18] Fallback for river.reach_slope_baseline_m: the metres baseline the reach slope walks both ways along the trunk chain (half each side, halo step-capped). Replaces the v33 smoothing default (that pass is removed in v35); the slot's config key, TileKey field and disk path segment change with it. */
+    private static final float DEFAULT_RIVER_REACH_SLOPE_BASELINE_M = 2000.0f;
     /** [v34] Fallback for river.centerline_spline_cutoff_widths: centreline spline window in display footprints; 0 disables the pass. [v34-audit 2026-12-17] Wide-river saturation: the half-window is capped at floor((halo-1)/sqrt(2)) chain steps (89 at halo=128), so wide rivers pin at the cap and ignore this value - the effective wide-river window knob is hydrology.analysis_halo. Active domain: streams below the cap + the 0 master switch. */
     private static final float DEFAULT_RIVER_CENTERLINE_SPLINE_CUTOFF_WIDTHS = 3.5f;
 
@@ -661,10 +661,10 @@ public final class TerrainDiffusionConfig {
                 DEFAULT_TRIBUTARY_MERGE_ANGLE_DEG, 0.0f, 89.0f);
     }
 
-    /** [v33] Footprint-scale tangent smoothing window in display radii; 0 disables the pass (v32 stamping). */
-    public static float riverTangentSmoothFootprintWidths() {
-        return readFloatInRange("river.tangent_smooth_footprint_widths",
-                DEFAULT_RIVER_TANGENT_SMOOTH_FOOTPRINT_WIDTHS, 0.0f, 8.0f);
+    /** [v35-profile-first] Reach-baseline slope window in metres (halved per side at the call site); the walk is capped by the halo step budget, so a baseline wider than the halo degrades gracefully. */
+    public static float riverReachSlopeBaselineM() {
+        return readFloatInRange("river.reach_slope_baseline_m",
+                DEFAULT_RIVER_REACH_SLOPE_BASELINE_M, 50.0f, 100_000.0f);
     }
     /** [v34] Centreline spline cutoff window in display footprints; 0 disables the pass (bit-equal v33 fallback). */
     public static float riverCenterlineSplineCutoffWidths() {

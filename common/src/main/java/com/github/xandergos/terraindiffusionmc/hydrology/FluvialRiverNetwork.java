@@ -672,19 +672,32 @@ public final class FluvialRiverNetwork {
         long t2 = System.nanoTime();
         // [river-redo] single source of truth for channel depth: computed once from the confined
         // radius, discharge, slope and confinement boost; solver and carver both consume it.
-        // [v25-slope-source 2026-12-10] depth slope reads the smoothed surface now, matching the
-        // two-surface structure solveWaterLevels already uses: the filled face is flat inside
-        // valleys, so its downstream difference pinned the slope floor (5e-5) and over-deepened
-        // lowland rivers. Widths, meanders and valley scans already ran on valleyReference; this
-        // was the last geometry consumer reading the filled face.
+        // [v25-slope-source 2026-12-10] depth slope left the filled surface (flat inside
+        // valleys, its downstream difference pinned the slope floor and over-deepened lowland
+        // rivers) for the smoothed face; [v35-profile-first 2026-12-18] the one-step face
+        // difference still pinned the periodic 500-1500 m dead-flat floors, so the slope is a
+        // reach baseline along the trunk chain now (river.reach_slope_baseline_m, halo
+        // step-capped, both directions - see reachSlope), and depth reads the freeboard-free
+        // P0 profile so the level solver no longer feeds its own freeboard (the old
+        // depth->level->depth loop; the 2026-12-17 weir case root).
         // [长期记忆: 111] 宽深比案:填洼面坡度贴地板是超深根因,详见案卷
-        float[] depth = channelDepths(valleyReference, downstream, accumulation, channelCells, shape.radius,
-                shape.depthBoost, width, pixelSizeM);
+        // [长期记忆: 141] 隔板案:一步差分平段方波深度根因,详见案卷
+        int[] dominantUpstream = computeDominantUpstream(downstream, accumulation, visible, channelCells, n);
+        int stepCap = (int) Math.floor((TerrainDiffusionConfig.hydrologyAnalysisHalo() - 1) / Math.sqrt(2.0));
+        float halfBaselineM = 0.5f * TerrainDiffusionConfig.riverReachSlopeBaselineM();
+        // P0: freeboard-free profile the reach-baseline slope is measured on.
+        float[] profile0 = solveWaterLevels(surface, valleyReference, downstream, flood.order, flood.orderSize,
+                visible, lake, channelCells, shape, null, height, width, pixelSizeM, 0.0f);
+        long t2a = System.nanoTime();
+        float[] depth = channelDepths(profile0, downstream, dominantUpstream, accumulation, channelCells,
+                shape.radius, shape.depthBoost, visible, lake, stepCap, halfBaselineM, width, pixelSizeM);
+        long t2b = System.nanoTime();
         // [v25-calibration 2026-12-10] depth-chain stats for field calibration (logChannelCalibration).
-        logChannelCalibration(j0, i0, channelCells, accumulation, valleyReference, downstream,
-                shape.radius, shape.depthBoost, depth, width, pixelSizeM);
+        logChannelCalibration(j0, i0, channelCells, accumulation, profile0, downstream, dominantUpstream,
+                visible, lake, stepCap, halfBaselineM, shape.radius, shape.depthBoost, depth, width, pixelSizeM);
+        // P1: real water levels - freeboard restored from the baseline slope's depth.
         float[] level = solveWaterLevels(surface, valleyReference, downstream, flood.order, flood.orderSize,
-                visible, lake, channelCells, shape, depth, height, width, pixelSizeM);
+                visible, lake, channelCells, shape, depth, height, width, pixelSizeM, 1.0f);
         long t3 = System.nanoTime();
         CenterlineGeometry geometry = smoothCenterlineGeometry(
                 seed, i0, j0, surface, downstream, accumulation, visible, channelCells,
@@ -696,7 +709,8 @@ public final class FluvialRiverNetwork {
         // fold passes straight through, and the stamped shoreline reproduces it as fan lobes.
         // Runs after the 3-pass kernel and before C2, whose Hermite replays then read a
         // smooth centreline. Tangents are re-derived from the smoothed positions inside the
-        // pass, so river.tangent_smooth_footprint_widths defaults to 0 from v34.
+        // pass. (v35 removes the v33 tangent-smoothing pass entirely; this re-derivation is
+        // the sole tangent source from C2's replays onward.)
         smoothCenterlineSpline(geometry, downstream, accumulation, visible, channelCells,
                 shape.offsetRow, shape.offsetCol, shape.radius, widthExaggeration,
                 height, width, n);
@@ -707,13 +721,6 @@ public final class FluvialRiverNetwork {
         reshapeTributaryApproach(geometry, downstream, accumulation, visible, lake, channelCells,
                 height, width);
         long t4b = System.nanoTime();
-        // [v33-tangent-smooth] footprint-scale tangent field smoothing: the display band
-        // reads piecewise-constant rational-slope platforms, and platform switches become
-        // the corner arcs that intersect into the fan lobes. Runs after C2 (its Hermite
-        // replays then get averaged like any other segment) and before stamping reads it.
-        smoothTangentField(geometry, downstream, accumulation, visible, channelCells,
-                shape.radius, widthExaggeration, n);
-        long t4c = System.nanoTime();
         // [river-redo] belt-and-suspenders: channel cells carry their confined radius even before
         // stamping merges the per-disk values (stamping below max-merges to the same number).
         for (int position = 0; position < channelCells.length; position++) {
@@ -735,10 +742,11 @@ public final class FluvialRiverNetwork {
         long t5 = System.nanoTime();
         int visibleCount = channelCells.length;
         LOG.info("FluvialRiverNetwork.rasterizeHermiteChannels ({}, {}) n={} visible={} phases (ms): "
-                        + "radius={} reachShape={} waterLevels={} centerlineGeometry={} centerlineSpline={} tributaryReshape={} "
-                        + "tangentSmooth={} stampChannels={} total={}",
-                j0, i0, n, visibleCount, millis(t0, t1), millis(t1, t2), millis(t2, t3), millis(t3, t4),
-                millis(t4, t4a), millis(t4a, t4b), millis(t4b, t4c), millis(t4c, t5), millis(t0, t5));
+                        + "radius={} reachShape={} p0Levels={} reachDepth={} waterLevels={} centerlineGeometry={} "
+                        + "centerlineSpline={} tributaryReshape={} stampChannels={} total={}",
+                j0, i0, n, visibleCount, millis(t0, t1), millis(t1, t2), millis(t2, t2a), millis(t2a, t2b),
+                millis(t2b, t3), millis(t3, t4), millis(t4, t4a), millis(t4a, t4b), millis(t4b, t5),
+                millis(t0, t5));
     }
 
     /** Per channel cell: confined radius, depth boost, and the meander offset of its centre. */
@@ -1025,11 +1033,15 @@ public final class FluvialRiverNetwork {
      * then made non-increasing downstream and relaxed toward their neighbours for a few passes
      * so the longitudinal profile is continuous before it is snapped to blocks. Lake cells keep
      * the lake's spill level exactly.</p>
+     *
+     * <p>[v35-profile-first 2026-12-18] freeboardScale = 0 solves the freeboard-free
+     * profile (P0) the reach-baseline slope is measured on; depth is null there and the
+     * bank hold stands as-is. The full pass keeps its behaviour at freeboardScale = 1.</p>
      */
     private static float[] solveWaterLevels(float[] surface, float[] reference, int[] downstream,
                                             int[] order, int orderSize, boolean[] visible, float[] lake,
                                             int[] channelCells, ReachShape shape, float[] depth,
-                                            int height, int width, float pixelSizeM) {
+                                            int height, int width, float pixelSizeM, float freeboardScale) {
         int n = height * width;
         float metres = Math.max(1.0f, pixelSizeM);
         float[] level = new float[n];
@@ -1069,8 +1081,11 @@ public final class FluvialRiverNetwork {
             // [river-redo] freeboard follows the channel depth computed once in channelDepths (the
             // old duplicate W/WIDTH_DEPTH_RATIO here had drifted from the carver's copy); the old
             // 0.5-block floor (15 m) over-trenched every stream shallower than that.
-            float centreDepthM = depth[idx];
-            float freeboard = Math.max(FREEBOARD_MIN_M, FREEBOARD_DEPTH_FRACTION * centreDepthM);
+            // [v35-profile-first] the P0 pass (freeboardScale = 0) solves the freeboard-free
+            // profile; depth is null there and the bank hold stands as-is.
+            float freeboard = freeboardScale > 0.0f
+                    ? Math.max(FREEBOARD_MIN_M, FREEBOARD_DEPTH_FRACTION * depth[idx])
+                    : 0.0f;
             float held = hold - freeboard;
             float floor = Math.min(surface[idx], reference[idx]) - 1.5f * metres;
             float value = Math.min(surface[idx], Math.max(floor, held));
@@ -1522,109 +1537,6 @@ public final class FluvialRiverNetwork {
 
 
     /**
-     * [v33-tangent-smooth] Footprint-scale tangent smoothing - the fan-lobe / bracket fix.
-     *
-     * <p>The stamped tangents are hand-differenced over a two-cell window, so each D8 step
-     * direction becomes a piecewise-constant platform of rational slopes; the ~100-px display
-     * band turns every platform switch into a corner arc, and neighbouring arcs intersect
-     * into the fan lobes (the 2026-12-15 complaint: banks reading as bracketed 30-degree
-     * fans). This pass averages the tangent vectors along each channel cell's own trunk
-     * chain - downstream = the sole successor, upstream = the dominant contributor, the C2
-     * chain convention - over a Hann window sized to the cell's display footprint, then
-     * renormalises: direction = weighted sum / |weighted sum|, length = the weighted average
-     * length (geometry tangents are derivative-scaled, not unit; averaging the length keeps
-     * the hermite consumers' scaling semantics). Positions are never touched, so anchors,
-     * flow physics and cross-window determinism are preserved.</p>
-     *
-     * <p>Jacobi double buffer: every cell reads the pre-pass tangents (copied once) and
-     * writes the geometry arrays, so the result is independent of iteration order and of
-     * which analysis window computed it. On a constant platform the weighted sum is the
-     * platform vector itself - direction and length identity up to float rounding; the exact
-     * bit-equal fallback is river.tangent_smooth_footprint_widths = 0.</p>
-     */
-    private static void smoothTangentField(CenterlineGeometry geometry, int[] downstream,
-            float[] accumulation, boolean[] visible, int[] channelCells,
-            float[] radius, float widthExaggeration, int n) {
-        // [v33] 0 disables the pass entirely (bit-equal v32 stamping).
-        float widths = TerrainDiffusionConfig.riverTangentSmoothFootprintWidths();
-        if (widths <= 0.0f) return;
-        // Halo budget: the longest chain walk is a diagonal step (sqrt(2) cells per step), so
-        // cap the half-window at floor((halo-1)/sqrt(2)) chain steps; every full window then
-        // stays inside the analysis halo and reads no neighbour data. A small halo simply
-        // means a small window - graceful degradation, never an out-of-halo read.
-        int halo = TerrainDiffusionConfig.hydrologyAnalysisHalo();
-        int stepCap = (int) Math.floor((halo - 1) / Math.sqrt(2.0));
-        if (stepCap < 1) return; // degenerate halo: nothing to average over
-        int[] dominantUpstream = computeDominantUpstream(downstream, accumulation, visible, channelCells, n);
-        boolean[] onChannel = new boolean[n];
-        for (int idx : channelCells) onChannel[idx] = true;
-        // Hann kernel w(u) = 0.5(1 + cos(pi*u)), u = |step|/half in [0,1]: centre at full
-        // weight, C1-zero at the window edge, scale-invariant across window sizes. (The
-        // design note wrote 0.5(1 - cos(pi k/H)) - a sign slip that would zero the centre
-        // and peak at the edge; the classical half-Hann is used instead.) Built once per
-        // window: 1025 cosines, sub-millisecond, next to a seconds-scale tile generation.
-        float[] hann = new float[1025];
-        for (int j = 0; j <= 1024; j++) {
-            hann[j] = 0.5f * (1.0f + (float) Math.cos(Math.PI * j / 1024.0));
-        }
-        // Jacobi shadow copies: reads come from here, writes go to the geometry arrays, so
-        // smoothed neighbours never feed back within the same pass.
-        float[] oldRow = new float[n];
-        float[] oldCol = new float[n];
-        for (int idx : channelCells) {
-            oldRow[idx] = geometry.tangentRow()[idx];
-            oldCol[idx] = geometry.tangentCol()[idx];
-        }
-        for (int idx : channelCells) {
-            // Half-window in chain steps: c x display footprint radius (radiusPixels is in
-            // grid cells; footprint = radius x K in cells - no metres conversion), capped by
-            // the halo budget.
-            float displayRadius = radius[idx] * widthExaggeration;
-            int half = (int) Math.floor(widths * displayRadius);
-            if (half > stepCap) half = stepCap;
-            if (half < 1) continue; // sub-pixel footprint: nothing to average
-            float sumR = 0.0f, sumC = 0.0f, lenSum = 0.0f, wSum = 0.0f;
-            // Downstream arm (step 0 = the cell itself), then the upstream arm; the chain
-            // truncates at network edges exactly as the C2 walks do (no kernel renorm on
-            // truncation - accepted, deterministic).
-            int c = idx;
-            for (int step = 0; step <= half; step++) {
-                float w = hann[(int) (1024.0f * step / half + 0.5f)];
-                float tr = oldRow[c];
-                float tc = oldCol[c];
-                sumR += w * tr;
-                sumC += w * tc;
-                lenSum += w * (float) Math.sqrt(tr * tr + tc * tc);
-                wSum += w;
-                int dn = downstream[c];
-                if (dn < 0 || !onChannel[dn]) break;
-                c = dn;
-            }
-            c = idx;
-            for (int step = 1; step <= half; step++) {
-                int up = dominantUpstream[c];
-                if (up < 0 || !onChannel[up]) break;
-                c = up;
-                float w = hann[(int) (1024.0f * step / half + 0.5f)];
-                float tr = oldRow[c];
-                float tc = oldCol[c];
-                sumR += w * tr;
-                sumC += w * tc;
-                lenSum += w * (float) Math.sqrt(tr * tr + tc * tc);
-                wSum += w;
-            }
-            // Direction = weighted sum / |weighted sum|; length = weighted average length
-            // (design: transition segments rotate the direction, interpolate the length).
-            float norm = (float) Math.sqrt(sumR * sumR + sumC * sumC);
-            if (wSum <= 0.0f || norm < 1e-12f) continue; // degenerate window: keep the original
-            float scale = (lenSum / wSum) / norm;
-            geometry.tangentRow()[idx] = sumR * scale;
-            geometry.tangentCol()[idx] = sumC * scale;
-            clampVectorLength(geometry.tangentRow(), geometry.tangentCol(), idx, 1.35f);
-        }
-    }
-
-    /**
      * [v32-tributary-merge] C2 - display-layer confluence reshape (lab18 v4/v5).
      *
      * <p>A tributary that runs parallel to its host river inside a one-band offset and then
@@ -2059,15 +1971,23 @@ public final class FluvialRiverNetwork {
      * confinement boost (width lost to confinement returns as depth, kept from the old carver).
      * Replaces the two drifted duplicates: the solver's W/WIDTH_DEPTH_RATIO copy (no steepness, no
      * boost) and the carver's copy (with both). This is the single source of truth.
+     * [v35-profile-first 2026-12-18] the slope is a reach baseline now, not the one-step
+     * downstream difference: reachSlope walks the trunk chain both ways over halfBaselineM per
+     * side, so periodic dead-flat valley floors (the 500-1500 m stretches of the weir case)
+     * read the surrounding relief instead of pinning the 5e-5 floor, and depth stays continuous
+     * along the reach. The profile source is the P0 (freeboard-free) level pass, which breaks
+     * the old depth->level->depth circularity.
      */
-    private static float[] channelDepths(float[] surface, int[] downstream, float[] accumulation,
-                                         int[] channelCells, float[] radius, float[] boost,
+    private static float[] channelDepths(float[] profile, int[] downstream, int[] dominantUpstream,
+                                         float[] accumulation, int[] channelCells, float[] radius, float[] boost,
+                                         boolean[] visible, float[] lake, int stepCap, float halfBaselineM,
                                          int width, float pixelSizeM) {
         float[] depth = new float[radius.length];
         float metres = Math.max(1.0f, pixelSizeM);
         HydrologyParallel.forEachTask(channelCells.length, position -> {
             int idx = channelCells[position];
-            float slope = channelSlope(surface, idx, downstream[idx], width, pixelSizeM);
+            float slope = reachSlope(profile, idx, downstream, dominantUpstream, visible, lake,
+                    stepCap, halfBaselineM, width, pixelSizeM);
             float widthM = 2.0f * radius[idx] * metres;
             float centreDepthM = Math.max(0.3f, widthM / widthDepthRatio(accumulation[idx], slope));
             if (boost[idx] > 1.0f) centreDepthM *= boost[idx]; // width lost to confinement returns as depth (kept)
@@ -2078,14 +1998,15 @@ public final class FluvialRiverNetwork {
 
     /**
      * [v25-calibration 2026-12-10] One INFO line per window: min / median / max over all channel cells
-     * of the depth chain - flow (accumulation km2), slope (read from the smoothed surface, same
-     * source channelDepths uses since v25), width-depth ratio, confined radius in metres,
+     * of the depth chain - flow (accumulation km2), slope ([v35] the reach baseline on the P0
+     * profile, same source channelDepths uses), width-depth ratio, confined radius in metres,
      * confinement boost and final depth. Field calibration data: screenshot a river in-game,
      * match it against these numbers, then retune WDR_BASE / WDR_SLOPE_REF / WDR_SLOPE_EXP once
      * against real terrain instead of guessing.
      */
     private static void logChannelCalibration(int j0, int i0, int[] channelCells, float[] accumulation,
-            float[] reference, int[] downstream, float[] radius, float[] boost, float[] depth,
+            float[] profile, int[] downstream, int[] dominantUpstream, boolean[] visible, float[] lake,
+            int stepCap, float halfBaselineM, float[] radius, float[] boost, float[] depth,
             int width, float pixelSizeM) {
         int count = channelCells.length;
         if (count == 0) return;
@@ -2099,7 +2020,8 @@ public final class FluvialRiverNetwork {
         for (int position = 0; position < count; position++) {
             int idx = channelCells[position];
             flows[position] = accumulation[idx];
-            slopes[position] = channelSlope(reference, idx, downstream[idx], width, pixelSizeM);
+            slopes[position] = reachSlope(profile, idx, downstream, dominantUpstream, visible, lake,
+                    stepCap, halfBaselineM, width, pixelSizeM);
             ratios[position] = widthDepthRatio(flows[position], slopes[position]);
             radii[position] = radius[idx] * metres; // cells -> metres, matching channelDepths widthM
             boosts[position] = boost[idx];
@@ -2121,14 +2043,61 @@ public final class FluvialRiverNetwork {
         return String.format(java.util.Locale.ROOT, "%.3g/%.3g/%.3g",
                 sorted[0], sorted[sorted.length / 2], sorted[sorted.length - 1]);
     }
-    private static float channelSlope(float[] surface, int idx, int down, int width, float pixelSizeM) {
-        if (surface == null || idx < 0 || down < 0) return 0.001f;
-        int r = idx / width;
-        int c = idx - r * width;
-        int dr = Math.abs(down / width - r);
-        int dc = Math.abs(down % width - c);
-        float distanceM = (dr + dc == 2 ? 1.41421356f : 1.0f) * Math.max(1.0f, pixelSizeM);
-        return Math.max(0.00005f, (surface[idx] - surface[down]) / distanceM);
+    /**
+     * [v35-profile-first 2026-12-18] Reach-baseline slope along the trunk chain, replacing the
+     * one-step downstream difference (the weir case root: a dead-flat valley floor pinned the
+     * slope to the floor and broke the width-depth ratio into a square wave). Walks downstream
+     * (the sole successor) and upstream (the dominant contributor - the C2 chain convention) for
+     * up to halfBaselineM each, stops early at outlets, heads, lake edges, invisible cells and
+     * the halo step cap (the same floor((halo-1)/sqrt(2)) budget the centreline passes use, so
+     * every walk stays inside the analysis window), and returns the total drop over the total
+     * distance. Lakes end a walk: their flat surface would drag the baseline to the floor, and
+     * the surrounding relief read at the lake rim is the honest approximation. The old 5e-5
+     * floor stays (a zero slope would blow the ratio up instead of down), and a degenerate empty
+     * window falls back to 0.001 (the old outlet default). [长期记忆: 141]
+     */
+    private static float reachSlope(float[] profile, int idx, int[] downstream, int[] dominantUpstream,
+                                    boolean[] visible, float[] lake, int stepCap, float halfBaselineM,
+                                    int width, float pixelSizeM) {
+        if (profile == null || idx < 0 || stepCap < 1) return 0.001f;
+        float metres = Math.max(1.0f, pixelSizeM);
+        // Downstream walk: sole successor. Drop clamped at zero per step - the level solver
+        // already made the profile non-increasing downstream; this is belt-and-braces.
+        float dropDown = 0.0f;
+        float distanceDownM = 0.0f;
+        int cur = idx;
+        for (int step = 0; step < stepCap && distanceDownM < halfBaselineM; step++) {
+            int down = downstream[cur];
+            if (down < 0 || !visible[down] || lake[down] > 0.0f) break;
+            dropDown += Math.max(0.0f, profile[cur] - profile[down]);
+            distanceDownM += stepDistanceM(cur, down, width, metres);
+            cur = down;
+        }
+        // Upstream walk: dominant contributor, same budget on the other side.
+        float dropUp = 0.0f;
+        float distanceUpM = 0.0f;
+        cur = idx;
+        for (int step = 0; step < stepCap && distanceUpM < halfBaselineM; step++) {
+            int up = dominantUpstream[cur];
+            if (up < 0 || !visible[up] || lake[up] > 0.0f) break;
+            dropUp += Math.max(0.0f, profile[up] - profile[cur]);
+            distanceUpM += stepDistanceM(cur, up, width, metres);
+            cur = up;
+        }
+        float totalDistanceM = distanceDownM + distanceUpM;
+        if (totalDistanceM <= 0.0f) return 0.001f; // degenerate window: the old outlet default
+        return Math.max(0.00005f, (dropDown + dropUp) / totalDistanceM);
+    }
+
+    /** [v35] Euclidean chain-step distance in metres between two D8 neighbours. */
+    private static float stepDistanceM(int a, int b, int width, float metres) {
+        int ra = a / width;
+        int ca = a - ra * width;
+        int rb = b / width;
+        int cb = b - rb * width;
+        int dr = Math.abs(rb - ra);
+        int dc = Math.abs(cb - ca);
+        return (dr + dc == 2 ? 1.41421356f : 1.0f) * metres;
     }
 
 
@@ -3524,6 +3493,7 @@ public final class FluvialRiverNetwork {
         // [river-redo] channelDepth: per-cell centre depth in metres, computed once in
         // channelDepths (confined width / widthDepthRatio, times the confinement boost) and
         // max-merged at stamp time exactly like channelRadius; the carver consumes it directly.
+        // [v35-profile-first] the slope inside is the reach baseline (see channelDepths).
         static RiverTopology empty(int height, int width) {
             int n = height * width;
             float[] surface = new float[n];
