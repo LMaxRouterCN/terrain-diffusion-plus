@@ -108,7 +108,7 @@ public final class TerrainDiffusionConfig {
 
     /** [v33] Fallback for river.tangent_smooth_footprint_widths: tangent smoothing window in display footprints; 0 disables the pass (v32 stamping). [v34] default 0.0: the centreline spline pass re-derives tangents from smoothed positions, so the v33 tangent smoothing is opt-in. */
     private static final float DEFAULT_RIVER_TANGENT_SMOOTH_FOOTPRINT_WIDTHS = 0.0f;
-    /** [v34] Fallback for river.centerline_spline_cutoff_widths: centreline spline window in display footprints; 0 disables the pass. */
+    /** [v34] Fallback for river.centerline_spline_cutoff_widths: centreline spline window in display footprints; 0 disables the pass. [v34-audit 2026-12-17] Wide-river saturation: the half-window is capped at floor((halo-1)/sqrt(2)) chain steps (89 at halo=128), so wide rivers pin at the cap and ignore this value - the effective wide-river window knob is hydrology.analysis_halo. Active domain: streams below the cap + the 0 master switch. */
     private static final float DEFAULT_RIVER_CENTERLINE_SPLINE_CUTOFF_WIDTHS = 3.5f;
 
     static {
