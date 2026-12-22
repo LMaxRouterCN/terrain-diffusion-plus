@@ -785,3 +785,7 @@ W>173m 的河无条件被钳 ⇒ W=1000m 时 R=350m=0.35W（弯道半径小于�
 - 构建+部署: BUILD SUCCESSFUL 1m15s(DNS 抽风插曲: 路由器 DNS 间歇死复发, pin-hosts-v38.ps1=DoH 新 IP 钉 hosts+finally 还原, v34 战术通用化); 230.1.9.0(20261223003407) 入 TEST mods, 旧 230.1.8.0→.bak-v38。
 - 待验证环: max 开游戏(v38 盘+缓存自动重生成, ALGO38 键切换) → 山地陡坡小溪走直/平原大河逐位不动(锚河 axis=0.0017 不咬)/山脚过渡带对数渐变 → 初值校准批改(纸面推算: 溪 A=100×S0.08→axis 0.0106 刚过 high; 主流 A=6000→0.0017 不到 low; flow_exp=0.44 为记忆值未核文献)。四键全在缓存身份, 改 properties 重启即生效零重建。
 - v38 改动未 commit, 待 max 批改后一并; 设计稿 docs/STEEP-MEANDER-FIX.md 状态已翻已部署。
+## 2026-12-23 辫状河 Phase 0 结案(文档收口)
+- max 拍板: C=0.09 占位(砾石床+温带气候打包假设, van den Berg 1995 换算), 辫状河态搁置至气候/地质上游层建成; K/G 注释定位=外部观感旋钮。
+- 三处落盘: properties 模板(K/G 设计定位注释 + 预留键 river.braided_slope_ref=0.09 未实装, backfill 会连注释播种) / BRAIDED-DESIGN.md Phase 0 标定结论章 / README(K/G 拨盘条目 + 辫状河待办条目)。
+- lab46-braided-stats.py 定量探针随案入库(lab45 同案先例); 施工脚本 doc-braided-closeout.py 不入库(惯例)。v38 代码已在 9139271 提交, 上文"v38 改动未 commit"行过时。
