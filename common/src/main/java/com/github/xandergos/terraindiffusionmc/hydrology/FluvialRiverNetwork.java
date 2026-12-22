@@ -66,6 +66,16 @@ public final class FluvialRiverNetwork {
     // [wdr-v20 2026-12-08] the [8,120] width-to-depth clamp bounds are gone per max - no manual clamp, the live ratio runs
     // open. In the v19 reflection table only the floor 8 ever bound (gentle slopes); ceiling 120
     // never fired. Effect: gentle lowland rivers dig deeper; steep steps unchanged.
+    /** [v36-bank-stability 2026-12-18] Minimum width-to-depth ratio an alluvial channel can hold:
+     * below ~8 the bank height grows past what alluvial banks can stand, so the channel widens or
+     * aggrades instead of digging deeper (field single-thread rivers sit at W/D ~8-40+; bedrock
+     * canyons go lower and are already paid for by the confinement depth boost below, floor 4).
+     * Restores the v19 floor that v20 removed ("no manual limits") - that floor was load-bearing
+     * physics, not a cosmetic clamp: without it the Manning tail (WDR ~ S^0.3) runs down to 1.6-2.5
+     * on dead-flat reaches pinned at the 5e-5 slope guard and carves 5 m slots through 12 m rivers
+     * (the 4861,-2029 pit). Max 2026-12-18: "不在乎原来的设计,按最贴近现实最完美的解法".
+     * The depth cap is scale-free: D <= W / 8 - small streams cap shallow, trunks cap deep. */
+    private static final float WDR_BANK_FLOOR = 8.0f;
 
     // --- Reach shaping (valley confinement, meanders, bank-held water) -------------------------
     // The reference surface for all of these is the smooth (pre-detail-noise) elevation when the
@@ -201,8 +211,11 @@ public final class FluvialRiverNetwork {
         float[] lake = new float[n];
         float[] waterSurface = new float[n];
         Arrays.fill(waterSurface, Float.NaN);
+        // [v37-pond-breach 2026-12-22] per grid cell, the lowest river water surface any stamp wrote onto it (NaN = never stamped); the pond-breach pass reads it as the spill level a river offers a pond.
+        float[] riverSurfaceMin = new float[n];
+        Arrays.fill(riverSurfaceMin, Float.NaN);
 
-        rasterizeLakes(elevation, flood.filledSurface, accumulation, flood.downstream, flood.order,
+        WaterBodies lakeBodies = rasterizeLakes(elevation, flood.filledSurface, accumulation, flood.downstream, flood.order,
                 flood.orderSize, lake, load, waterSurface, height, width, pixelSizeM);
         long t4 = System.nanoTime();
         float[] valleyInfluence = new float[n];
@@ -211,7 +224,7 @@ public final class FluvialRiverNetwork {
         float[] channelDepth = new float[n]; // [river-redo] per-cell centre depth in metres, filled at stamp time
         float[] valleyReference = smoothElevation != null && smoothElevation.length == n ? smoothElevation : elevation;
         rasterizeHermiteChannels(seed, i0, j0, elevation, valleyReference, flood, accumulation,
-                visible, lake, profile, load, waterSurface, valleyInfluence, depthBoost, channelRadius, channelDepth,
+                visible, lake, profile, load, waterSurface, valleyInfluence, depthBoost, channelRadius, channelDepth, riverSurfaceMin,
                 height, width, pixelSizeM);
         long t5 = System.nanoTime();
 
@@ -219,6 +232,10 @@ public final class FluvialRiverNetwork {
                         + "selectVisibleNetwork={} rasterizeLakes={} rasterizeChannels={} total={}",
                 j0, i0, n, millis(t0, t1), millis(t1, t2), millis(t2, t3), millis(t3, t4), millis(t4, t5),
                 millis(t0, t5));
+
+        // [v37-pond-breach 2026-12-22] a pond surface hanging more than the configured threshold above the lowest river surface stamped over it belongs to a breached pond: it drains to that spill level. Runs after stamping (riverSurfaceMin complete) and before the water-surface low-pass.
+        breachHighPonds(lakeBodies, lake, waterSurface, riverSurfaceMin, elevation, flood.filledSurface,
+                TerrainDiffusionConfig.riverPondBreachThresholdM(), n);
 
         // [v30-level-merge] one gentle 3x3 low-pass over the stamped surface (centre 0.5,
         // neighbourhood mean 0.5, wet cells only) so max-merged levels of overlapping stamps
@@ -485,7 +502,7 @@ public final class FluvialRiverNetwork {
      * that made the band full-depth water and left the rest of the lake at 0.35x depth or, in
      * margins shallower than {@code 3 m}, dropped it from the water mask entirely.
      */
-    private static void rasterizeLakes(float[] elevation, float[] filledSurface, float[] accumulation,
+    private static WaterBodies rasterizeLakes(float[] elevation, float[] filledSurface, float[] accumulation,
                                        int[] downstream, int[] order, int orderSize,
                                        float[] lake, float[] load, float[] waterSurface,
                                        int height, int width, float pixelSizeM) {
@@ -525,6 +542,7 @@ public final class FluvialRiverNetwork {
             load[idx] = Math.max(load[idx], flowGate);
             waterSurface[idx] = filledSurface[idx];
         });
+        return bodies; // [v37-pond-breach] body map handed to the stamping phase and the breach pass
     }
 
     /**
@@ -635,7 +653,7 @@ public final class FluvialRiverNetwork {
                                                 float[] accumulation, boolean[] visible, float[] lake,
                                                 float[] profile, float[] load, float[] waterSurface,
                                                 float[] valleyInfluence, float[] depthBoost, float[] channelRadius,
-                                                float[] channelDepth,
+                                                float[] channelDepth, float[] riverSurfaceMin,
                                                 int height, int width, float pixelSizeM) {
         int n = height * width;
         float[] surface = flood.filledSurface;
@@ -690,7 +708,7 @@ public final class FluvialRiverNetwork {
                 visible, lake, channelCells, shape, null, height, width, pixelSizeM, 0.0f);
         long t2a = System.nanoTime();
         float[] depth = channelDepths(profile0, downstream, dominantUpstream, accumulation, channelCells,
-                shape.radius, shape.depthBoost, visible, lake, stepCap, halfBaselineM, width, pixelSizeM);
+                shape.radius, shape.depthBoost, visible, lake, stepCap, halfBaselineM, width, pixelSizeM, widthExaggeration); // [v37-depth-reach-smooth] K joins for the window scale
         long t2b = System.nanoTime();
         // [v25-calibration 2026-12-10] depth-chain stats for field calibration (logChannelCalibration).
         logChannelCalibration(j0, i0, channelCells, accumulation, profile0, downstream, dominantUpstream,
@@ -737,7 +755,7 @@ public final class FluvialRiverNetwork {
         Object[] locks = channelLocks;
         HydrologyParallel.forEachTask(channelCells.length, position -> rasterizeChannelSegment(
                 channelCells[position], level, downstream, accumulation, visible, shape.radius, shape.depthBoost,
-                depth, geometry, profile, load, waterSurface, valleyInfluence, depthBoost, channelRadius, channelDepth,
+                depth, geometry, profile, load, waterSurface, valleyInfluence, depthBoost, channelRadius, channelDepth, riverSurfaceMin,
                 widthExaggeration, height, width, locks, seed, i0, j0, banks));
         long t5 = System.nanoTime();
         int visibleCount = channelCells.length;
@@ -1139,7 +1157,7 @@ public final class FluvialRiverNetwork {
     private static void rasterizeChannelSegment(
             int idx, float[] surface, int[] downstream, float[] accumulation, boolean[] visible,
             float[] radius, float[] boost, float[] depth, CenterlineGeometry geometry, float[] profile, float[] load,
-            float[] waterSurface, float[] valley, float[] depthBoost, float[] channelRadius, float[] channelDepth,
+            float[] waterSurface, float[] valley, float[] depthBoost, float[] channelRadius, float[] channelDepth, float[] riverSurfaceMin,
             float widthExaggeration, int height, int width, Object[] locks,
             long seed, int i0, int j0, BankAsymmetry banks) {
         if (!visible[idx]) return;
@@ -1147,7 +1165,7 @@ public final class FluvialRiverNetwork {
         if (down < 0 || !visible[down]) {
             stampChannelPoint(geometry.row()[idx], geometry.col()[idx],
                     surface[idx], accumulation[idx], radius[idx], boost[idx], depth[idx], widthExaggeration,
-                    profile, load, waterSurface, valley, depthBoost, channelRadius, channelDepth, height, width, locks,
+                    profile, load, waterSurface, valley, depthBoost, channelRadius, channelDepth, riverSurfaceMin, height, width, locks,
                     seed, i0, j0, geometry.tangentRow()[idx], geometry.tangentCol()[idx], 0.0f, banks);
             return;
         }
@@ -1182,7 +1200,7 @@ public final class FluvialRiverNetwork {
             float sectionBoost = lerp(boost[idx], boost[down], t);
             float sectionDepth = lerp(depth[idx], depth[down], t);
             stampChannelPoint(rr, cc, level, flow, sectionRadius, sectionBoost, sectionDepth, widthExaggeration,
-                    profile, load, waterSurface, valley, depthBoost, channelRadius, channelDepth, height, width, locks,
+                    profile, load, waterSurface, valley, depthBoost, channelRadius, channelDepth, riverSurfaceMin, height, width, locks,
                     seed, i0, j0, geometry.tangentRow()[idx], geometry.tangentCol()[idx], curvatureCross, banks);
         }
     }
@@ -1785,7 +1803,7 @@ public final class FluvialRiverNetwork {
     private static void stampChannelPoint(float centerR, float centerC, float surface, float flow,
                                           float radius, float boost, float depth, float widthExaggeration, float[] profile, float[] load,
                                           float[] waterSurface, float[] valley, float[] depthBoost,
-                                          float[] channelRadius, float[] channelDepth, int height, int width, Object[] locks,
+                                          float[] channelRadius, float[] channelDepth, float[] riverSurfaceMin, int height, int width, Object[] locks,
                                           long seed, int i0, int j0, float tangentRow, float tangentCol,
                                           float curvatureCross, BankAsymmetry banks) {
         // [v22-display-k 2026-12-09] K widens only the stamped footprint (wet disk + valley influence band);
@@ -1853,11 +1871,11 @@ public final class FluvialRiverNetwork {
                 if (channelNoop && valleyValue <= valley[target]) continue;
                 if (locks == null) {
                     updateChannelCell(target, section, normalizedLoad, surface, boost, radius, depth, valleyValue,
-                            profile, load, waterSurface, valley, depthBoost, channelRadius, channelDepth);
+                            profile, load, waterSurface, valley, depthBoost, channelRadius, channelDepth, riverSurfaceMin);
                 } else {
                     synchronized (locks[target & (locks.length - 1)]) {
                         updateChannelCell(target, section, normalizedLoad, surface, boost, radius, depth, valleyValue,
-                                profile, load, waterSurface, valley, depthBoost, channelRadius, channelDepth);
+                                profile, load, waterSurface, valley, depthBoost, channelRadius, channelDepth, riverSurfaceMin);
                     }
                 }
             }
@@ -1896,10 +1914,115 @@ public final class FluvialRiverNetwork {
         });
     }
 
+    /**
+     * [v37-pond-breach 2026-12-22] Drain ponds a river has breached. During stamping every wet-disk
+     * cell records the lowest river surface offered to it ({@code riverSurfaceMin}); a pond body
+     * whose fill surface sits more than {@code thresholdM} above the lowest such level anywhere on
+     * its cells hangs above the river that carved past its rim, so the pond breaches and drains to
+     * that spill level: stamped cells become river (lake cleared, surface = spill), unstamped cells
+     * keep a residual pool where the ground lies below the spill level and dry out above it.
+     * Through-flow ponds are exempt by construction - the river surface on their cells equals the
+     * pond surface, so the difference is zero and they never breach. A threshold of 0 disables the pass.
+     */
+    private static void breachHighPonds(WaterBodies bodies, float[] lake, float[] waterSurface,
+                                        float[] riverSurfaceMin, float[] elevation, float[] filledSurface,
+                                        float thresholdM, int n) {
+        if (thresholdM <= 0.0f || bodies == null) return;
+        int bodyCount = bodies.maxDepth.length;
+        float[] spill = new float[bodyCount];
+        float[] pondSurface = new float[bodyCount];
+        Arrays.fill(spill, Float.NaN);
+        Arrays.fill(pondSurface, Float.NaN);
+        // Serial reduction: the per-body minima must be complete before any breach decision, and the
+        // lake cells are a small fraction of the grid, so one deterministic pass beats a lock per body.
+        for (int idx = 0; idx < n; idx++) {
+            if (lake[idx] <= 0.0f) continue;
+            int body = bodies.bodyOf[idx];
+            if (body < 0) continue;
+            float river = riverSurfaceMin[idx];
+            if (Float.isFinite(river) && (!Float.isFinite(spill[body]) || river < spill[body])) {
+                spill[body] = river;
+            }
+            if (!Float.isFinite(pondSurface[body])) pondSurface[body] = filledSurface[idx];
+        }
+        boolean[] breach = new boolean[bodyCount];
+        for (int body = 0; body < bodyCount; body++) {
+            if (Float.isFinite(spill[body]) && Float.isFinite(pondSurface[body])
+                    && pondSurface[body] - spill[body] > thresholdM) {
+                breach[body] = true;
+            }
+        }
+        for (int idx = 0; idx < n; idx++) {
+            if (lake[idx] <= 0.0f) continue;
+            int body = bodies.bodyOf[idx];
+            if (body < 0 || !breach[body]) continue;
+            float river = riverSurfaceMin[idx];
+            if (Float.isFinite(river)) {
+                // Stamped by the breaching river: the cell is river bed now.
+                lake[idx] = 0.0f;
+                waterSurface[idx] = river;
+            } else if (elevation[idx] < spill[body]) {
+                // Ground below the spill level keeps a residual pool filled to that level.
+                lake[idx] = spill[body] - elevation[idx];
+                waterSurface[idx] = spill[body];
+            } else {
+                // Ground above the spill level drains dry.
+                lake[idx] = 0.0f;
+                waterSurface[idx] = Float.NaN;
+            }
+        }
+    }
+
+    /**
+     * [v37-depth-reach-smooth 2026-12-22] Along-chain mean of the depth law over a window aligned
+     * with the stamping merge window (half = multiplier x K x radius chain steps, capped by the halo
+     * step budget): a depth step shorter than the display footprint cannot survive the footprint
+     * merge anyway, so averaging it here removes the residual hard steps at reach-scale slope breaks
+     * (lake rims, valley-confinement changes). The walk deliberately crosses lake cells - the lake rim
+     * is exactly where the reach slope baseline breaks (reachSlope stops there by design), so that is
+     * where the bridge is needed. Reads from a snapshot and writes only its own cell, so the pass is
+     * deterministic under HydrologyParallel. A multiplier of 0 disables the pass (bit-equal v36).
+     */
+    private static float[] smoothDepthAlongReach(float[] depth, int[] channelCells, int[] downstream,
+                                                 int[] dominantUpstream, boolean[] visible, float[] radius,
+                                                 int stepCap, float widthExaggeration) {
+        float multiplier = TerrainDiffusionConfig.riverDepthReachSmoothWidths();
+        if (multiplier <= 0.0f) return depth;
+        float[] source = depth.clone();
+        HydrologyParallel.forEachTask(channelCells.length, position -> {
+            int idx = channelCells[position];
+            if (source[idx] <= 0.0f) return;
+            // Half-window in chain steps: the same display-footprint scale the stamping merge uses.
+            int half = (int) Math.floor(multiplier * widthExaggeration * radius[idx]);
+            if (half > stepCap) half = stepCap;
+            if (half < 1) return; // window of one cell: nothing to average
+            float sum = source[idx];
+            int count = 1;
+            // Downstream walk (the sole successor).
+            int cur = downstream[idx];
+            for (int step = 0; step < half && cur >= 0; step++) {
+                if (!visible[cur] || source[cur] <= 0.0f) break;
+                sum += source[cur];
+                count++;
+                cur = downstream[cur];
+            }
+            // Upstream walk (the dominant contributor - the C2 chain convention).
+            cur = dominantUpstream[idx];
+            for (int step = 0; step < half && cur >= 0; step++) {
+                if (!visible[cur] || source[cur] <= 0.0f) break;
+                sum += source[cur];
+                count++;
+                cur = dominantUpstream[cur];
+            }
+            depth[idx] = sum / count;
+        });
+        return depth;
+    }
+
     private static void updateChannelCell(int target, float section, float normalizedLoad, float surface,
                                           float boost, float radius, float depth, float valleyValue,
                                           float[] profile, float[] load, float[] waterSurface,
-                                          float[] valley, float[] depthBoost, float[] channelRadius, float[] channelDepth) {
+                                          float[] valley, float[] depthBoost, float[] channelRadius, float[] channelDepth, float[] riverSurfaceMin) {
         valley[target] = Math.max(valley[target], valleyValue);
         if (section <= 0.0f) return;
         // [river-redo] merge the stamping disk's radius: every wet cell ends up holding the local
@@ -1907,6 +2030,10 @@ public final class FluvialRiverNetwork {
         // [v22] the carver's depth law reads channelDepth, not this radius.
         channelRadius[target] = Math.max(channelRadius[target], radius);
         channelDepth[target] = Math.max(channelDepth[target], depth); // [river-redo] depth max-merges exactly like the radius
+        // [v37-pond-breach] the lowest river surface offered to this wet cell; the pond-breach pass reads it as the spill level. NaN-guarded: the level solver hands out NaN outside the network.
+        if (Float.isFinite(surface) && (!Float.isFinite(riverSurfaceMin[target]) || surface < riverSurfaceMin[target])) {
+            riverSurfaceMin[target] = surface;
+        }
         int sectionOrder = Float.compare(section, profile[target]);
         boolean strongerSection = sectionOrder > 0;
         boolean exactTieWithLowerSurface = sectionOrder == 0
@@ -1957,11 +2084,14 @@ public final class FluvialRiverNetwork {
      * (max 2026-12-08: no manual limits - former [8,120] window removed).
      * [v22-manning 2026-12-09] slope exponent 0.5 -> 0.3 per the uniform-flow (Manning) depth law
      * D ~ S^-0.3; the old 0.5 over-deepened gentle lowlands by ~4x.
+     * [v36-bank-stability 2026-12-18] one floor returns, with physics this time: the ratio never drops
+     * below WDR_BANK_FLOOR (alluvial bank stability). Manning's tail diverges as S^-0.3, but real flat
+     * rivers answer by widening or aggrading - never by carving W/D < 8 slots.
      */
     private static float widthDepthRatio(float flowKm2, float slope) {
         float dischargeTerm = (float) Math.pow(Math.max(1.0e-4f, flowKm2) / WDR_FLOW_REF_KM2, WDR_FLOW_EXP);
         float slopeTerm = (float) Math.pow(Math.max(1.0e-5f, slope) / WDR_SLOPE_REF, WDR_SLOPE_EXP);
-        return WDR_BASE * dischargeTerm * slopeTerm; // [wdr-v20 2026-12-08] unclamped per max - no manual limits
+        return Math.max(WDR_BANK_FLOOR, WDR_BASE * dischargeTerm * slopeTerm); // [wdr-v20 2026-12-08] unclamped per max - no manual limits // [v36-bank-stability 2026-12-18] superseded - the bank floor returns with physics behind it, see WDR_BANK_FLOOR
     }
 
     /**
@@ -1981,7 +2111,7 @@ public final class FluvialRiverNetwork {
     private static float[] channelDepths(float[] profile, int[] downstream, int[] dominantUpstream,
                                          float[] accumulation, int[] channelCells, float[] radius, float[] boost,
                                          boolean[] visible, float[] lake, int stepCap, float halfBaselineM,
-                                         int width, float pixelSizeM) {
+                                         int width, float pixelSizeM, float widthExaggeration) {
         float[] depth = new float[radius.length];
         float metres = Math.max(1.0f, pixelSizeM);
         HydrologyParallel.forEachTask(channelCells.length, position -> {
@@ -1993,7 +2123,9 @@ public final class FluvialRiverNetwork {
             if (boost[idx] > 1.0f) centreDepthM *= boost[idx]; // width lost to confinement returns as depth (kept)
             depth[idx] = centreDepthM;
         });
-        return depth;
+        // [v37-depth-reach-smooth 2026-12-22] bridge the residual hard depth steps (lake rims, confinement breaks) with an along-chain mean over the stamping merge window.
+        return smoothDepthAlongReach(depth, channelCells, downstream, dominantUpstream, visible, radius,
+                stepCap, widthExaggeration);
     }
 
     /**

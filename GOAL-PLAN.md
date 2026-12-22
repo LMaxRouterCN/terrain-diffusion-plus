@@ -764,3 +764,11 @@ W>173m 的河无条件被钳 ⇒ W=1000m 时 R=350m=0.35W（弯道半径小于�
 - 构建+部署: build-prep-v35.py 全仓254文件悬空引用零 -> build-deploy-v35.py(env四件套 + :forge:build --offline同步等待) BUILD SUCCESSFUL 42s; 坑: dict(os.environ)拷贝丢大小写不敏感性, 本机路径键实为PATH, KeyError后改探测式(长期记忆145); jar 20261218044850(8200224B)入TEST实例mods, 旧v34(20261217033058)转.bak-v35.
 - 施工脚本不入库(repo惯例, v33/v34同款); HydrologyProvider.java.bak-20261217仍挂账待清理; .agent/note.md入库与否仍挂.
 - 待验证环: max开游戏生成v35盘 -> lab37c钢琴谱复验(D:\temp\lab37c-slice.py, 方波消失=坝灭) -> max游戏内过目(验收锚=纸条).
+## 2026-12-18 v36 坑案根修施工完成(深坑旧账正修, WDR 岸稳定地板回装, max "有问题就重构吧" 批文)
+- 病根: v20 拆 WDR 下限后 S^0.3 尾巴在死平底发散 — 全图最平河段坡度钉在 5e-5 地板, WDR 实测压到 2.39, 深度=宽/WDR 抬到全图最大: 12.3m 宽河 5.14m 律深, 坑(4861,-2029)=34 统计窗深度冠军(max 判 v34 旧账非回归)。
+- 修法: 冲积河泥沙岸下界 WDR>=8(岸塌→撑宽/床淤的现实约束), FRN widthDepthRatio 单点钳 max(8,·) 回装(v19 同值今有物理依据), 深度帽自动∝半径(小河帽浅大河帽深); 峡谷零特判涌现(谷壁加深系数<=2 与地板叠加=有效地板4); 5e-5 坡度地板降级纯防除零; 湖深链/水位/v35 方波修复不动。已知近似: 被钳段宽度未回填(仅平坡端, 观感无感)。
+- 施工: patch_v36.py 外科手术(Python 新工艺首战) — FRN x4(WDR_BANK_FLOOR 常量/钳位行/注释两段) + HydrologyProvider(ALGO 35→36) + gradle.properties(230.1.7.0)。
+- 构建+部署: BUILD SUCCESSFUL 42s; 护栏部署 v35→.bak-v36, 20261218195917 入 TEST mods(回退链完整)。
+- 文档同步: README 玩家向坑修条目 + docs/HYDROLOGY.md(patch_v36_doc.py 三对编辑: §4 头/WDR 钳位注/§4.2 v36 段)+ 本条目; 施工脚本不入库(repo 惯例, patch_v36*.py 待清理)。
+- 配套: 实例 properties G 5→15(river.depth_exaggeration 纯显示拨盘, TileKey 含 G → 缓存自动切目录重生成)。
+- 待验证环: max 开游戏(v36 盘+g15 缓存重生成) -> 三案同场过目: 扇形(v34)+方波(v35)消失+坑变正常深水段(~4.6 格, 大河~5 格) -> 数据侧对账: 盘探针坑(4861,-2029)+校准日志 grep(wdr min=8.000, depthM max≈1.5-1.6)。

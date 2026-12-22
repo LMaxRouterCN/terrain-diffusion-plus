@@ -33,7 +33,9 @@ public final class DetailedRiverCarver {
      * Width and depth gains are now fully independent knobs (K=width, G=depth) per the v24
      * split [长期记忆: 108]. Physics (channelDepth, waterSurface, the level solver) stays
      * gain-free per the v22 decoupling.
-     * {@code depthGain} = 1.0f is bit-identical to the previous behaviour.
+ * {@code depthGain} = 1.0f is bit-identical to the previous behaviour.
+ * [v37-carve-min 2026-12-22] Lake and river bed targets are now BOTH evaluated and the deeper
+ * carve wins (see the comment at the branch below); the old lake-first priority if/else is gone.
      */
     public static CarvedTerrain carve(float[] detailedElevation, FluvialRiverNetwork.RiverTopology topology,
                                       int height, int width, float metresPerBlock, float depthGain) {
@@ -51,14 +53,24 @@ public final class DetailedRiverCarver {
             float profile = topology.channelProfile()[idx];
             float lakeDepth = topology.lakeDepth()[idx];
             float surface = topology.waterSurface()[idx];
-            if (!Float.isFinite(surface)) return;
-
-            float depthBlocks;
+            // [v37-carve-min 2026-12-22] Lake and river bed targets are both computed and the
+            // deeper one wins (min) - the bed-side mirror of the v30 water-surface max-merge:
+            // the surface takes the higher stamp, the bed takes the deeper carve. The old
+            // priority if/else let any cell with lakeDepth >= LAKE_MIN_DEPTH_M veto its river
+            // carve outright, which is the mechanism that left shallow pond beds standing as
+            // pillars and sills inside G-deepened channels (the pillar / wide-pond /
+            // scattered-pond family). A true lake bowl (13-21 m) still out-deepens the river
+            // target and keeps its bed; cells below the lake depth threshold never entered the
+            // lake branch before and stay bit-identical now.
+            float lakeBed = Float.NaN;
+            float riverBed = Float.NaN;
             if (lakeDepth >= LAKE_MIN_DEPTH_M) {
                 // The network already shaped the bed: natural fill depth plus a bowl that ramps
                 // in from the shore, so shorelines wade in instead of dropping two blocks.
-                depthBlocks = Math.min(20.0f * scale, lakeDepth / Math.max(1.0f, metresPerBlock)); // [长期记忆: 079] 湖深帽按 s1 基准格
-            } else if (profile > 0.0f) {
+                float lakeDepthBlocks = Math.min(20.0f * scale, lakeDepth / Math.max(1.0f, metresPerBlock)); // [长期记忆: 079] 湖深帽按 s1 基准格
+                lakeBed = surface - lakeDepthBlocks * metresPerBlock;
+            }
+            if (profile > 0.0f) {
                 float load = clamp01(topology.channelLoad()[idx]); // [river-redo] kept: it still feeds the cut cap below
                 float slope = channelSurfaceSlope(topology.waterSurface(), topology.channelProfile(),
                         idx, height, width, metresPerBlock);
@@ -78,7 +90,7 @@ public final class DetailedRiverCarver {
                 // FluvialRiverNetwork, and the carved bed is G-deepened here: width and
                 // depth gains are independent knobs [长期记忆: 108] while channelDepth,
                 // waterSurface and the level solver all stay gain-free (v22 decoupling intact).
-                depthBlocks = centreDepthM * depthGain
+                float depthBlocks = centreDepthM * depthGain
                         * (float) Math.pow(roundedProfile, BANK_EXPO) / metresPerBlock;
 
                 // A curved footprint may touch a high side-slope. Limit local excavation there
@@ -90,13 +102,13 @@ public final class DetailedRiverCarver {
                         + 3.5f * roundedProfile) * (1.0f - 0.35f * steepness) * scale
                         * depthGain; // [长期记忆: 079] 刻深上限同乘 [v24] G 接替 K
                 float target = surface - depthBlocks * metresPerBlock;
-                bedTarget[idx] = Math.max(target,
+                riverBed = Math.max(target,
                         detailedElevation[idx] - maximumCutBlocks * metresPerBlock);
-                return;
-            } else {
-                return;
             }
-            bedTarget[idx] = surface - depthBlocks * metresPerBlock;
+            if (Float.isNaN(lakeBed) && Float.isNaN(riverBed)) return;
+            bedTarget[idx] = Float.isNaN(lakeBed) ? riverBed
+                    : Float.isNaN(riverBed) ? lakeBed
+                    : Math.min(lakeBed, riverBed); // [v37-carve-min] the deeper carve wins
         });
         long t1 = System.nanoTime();
 

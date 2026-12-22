@@ -108,6 +108,10 @@ public final class TerrainDiffusionConfig {
 
     /** [v35-profile-first 2026-12-18] Fallback for river.reach_slope_baseline_m: the metres baseline the reach slope walks both ways along the trunk chain (half each side, halo step-capped). Replaces the v33 smoothing default (that pass is removed in v35); the slot's config key, TileKey field and disk path segment change with it. */
     private static final float DEFAULT_RIVER_REACH_SLOPE_BASELINE_M = 2000.0f;
+    /** [v37-pond-breach 2026-12-22] Fallback for river.pond_breach_threshold_m: a pond whose surface sits more than this many metres above the lowest river surface stamped over it breaches and drains to that spill level. 5 m = one display block on the s1 grid, the same tolerance the v30 water-surface merge accepts. 0 disables the pass. */
+    private static final float DEFAULT_RIVER_POND_BREACH_THRESHOLD_M = 5.0f;
+    /** [v37-depth-reach-smooth 2026-12-22] Fallback for river.depth_reach_smooth_widths: half-window of the along-chain depth smoothing in display footprints (value x K x radius, halo step-capped), aligned with the stamping merge window so a depth step shorter than the footprint is averaged out. 0 disables the pass (bit-equal v36 depth chain). */
+    private static final float DEFAULT_RIVER_DEPTH_REACH_SMOOTH_WIDTHS = 1.0f;
     /** [v34] Fallback for river.centerline_spline_cutoff_widths: centreline spline window in display footprints; 0 disables the pass. [v34-audit 2026-12-17] Wide-river saturation: the half-window is capped at floor((halo-1)/sqrt(2)) chain steps (89 at halo=128), so wide rivers pin at the cap and ignore this value - the effective wide-river window knob is hydrology.analysis_halo. Active domain: streams below the cap + the 0 master switch. */
     private static final float DEFAULT_RIVER_CENTERLINE_SPLINE_CUTOFF_WIDTHS = 3.5f;
 
@@ -661,7 +665,16 @@ public final class TerrainDiffusionConfig {
                 DEFAULT_TRIBUTARY_MERGE_ANGLE_DEG, 0.0f, 89.0f);
     }
 
-    /** [v35-profile-first] Reach-baseline slope window in metres (halved per side at the call site); the walk is capped by the halo step budget, so a baseline wider than the halo degrades gracefully. */
+    /** [v37-pond-breach] Pond breach threshold in metres: a pond surface more than this above the lowest river surface stamped over it drains to that level. 0 disables the pass. */
+    public static float riverPondBreachThresholdM() {
+        return readFloatInRange("river.pond_breach_threshold_m",
+                DEFAULT_RIVER_POND_BREACH_THRESHOLD_M, 0.0f, 1_000.0f);
+    }
+    /** [v37-depth-reach-smooth] Along-chain depth smoothing half-window in display footprints; 0 disables the pass (bit-equal v36). */
+    public static float riverDepthReachSmoothWidths() {
+        return readFloatInRange("river.depth_reach_smooth_widths",
+                DEFAULT_RIVER_DEPTH_REACH_SMOOTH_WIDTHS, 0.0f, 100.0f);
+    }
     public static float riverReachSlopeBaselineM() {
         return readFloatInRange("river.reach_slope_baseline_m",
                 DEFAULT_RIVER_REACH_SLOPE_BASELINE_M, 50.0f, 100_000.0f);

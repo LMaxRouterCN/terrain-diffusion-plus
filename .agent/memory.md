@@ -597,3 +597,128 @@ tag: PokerAgent, 坑, exec指令
 [2026-12-17] v33判决: 切向场平滑(river.tangent_smooth_footprint_widths)实证生效(116,678 mask px差异, log tangentSmooth 6-30ms/盘)但对角点晶格无效(23→21, 坐标±1px): 量纲上Hermite基切向项对路径位移上限=4/27×|T|(clamp 1.35)≈0.4px, 水边线轮廓本体不动; mask差异主体=reachShape谷地肩层(切向→法线偏移), elev/ws差异=水位解算连带; 角点坐标的小幅漂移(如F-x5380 z-2383→-2389)是elev扰动翻动"ws>elev+0.5"阈值格, 非轮廓位移。教训: 动手前先做量纲检查(扰动幅度 vs 特征尺寸, 差一个量级即弃)。角点间距28-46px≈胶囊链周期嫌疑, L1156自曝现位置平滑=archive29"无密集重采样"版 → 嫌疑转向中心线位置层。
 tag: td情报，terrain-diffusion-mc，河流形态，bug根因，v33判决，教训
 <!-- END:134 -->
+<!-- ID:135 -->
+[2026-12-17 PokerAgent replace指令坑合集(terrain-diffusion v34适配实战, 轮257-263)]
+1. 行号模式(-l N)不继承缩进: 新文本必须自带与原行逐字符一致的前导(空格数/tab). 顶格新行替换函数体内缩进行 → 函数体被拦腰切断 → IndentationError. "-s缩进继承"只属于内容匹配模式, 行号模式没有.
+2. 内容匹配模式的"纯精确匹配"=行级整块匹配, 不是子串替换: 旧文本块必须等于完整行(含行尾注释), 否则报"未找到"并附最接近行诊断(行号+相似度), 诊断可白嫖行号定位.
+3. py_compile回执可信度依赖前置写真实成功: 写指令翻车后跑compile=对旧文件跑(轮257的COMPILE OK是假的); "写成功回执+FAIL实证compile读改后文件"链完整后, OK才可信(轮262 FAIL→轮263 OK闭环).
+4. 读回执时行首空格也是信息: 轮262丢掉Select-String输出的8前导空格, 误判函数体内行为"顶格", 直接造成缩进事故.
+tag: PokerAgent, replace指令, 文件操作, 坑, 教训
+<!-- END:135 -->
+<!-- ID:136 -->
+[2026-12-17 v34盘普查+config验证双通过(lab33/lab34实证, 轮272-273)]
+盘侧: v34=48盘, 头117B(fmt>=10, +1float ccs), 总长33554549B(=117+8×2048², 与lab29断言链及源码推导一致); 真实段名后缀=...-bi0.05-6.0-ts1.0-ccs3.5\, max位置盘-1_2.tdh在册. 头长演化全链: v21=53/v22-23=57/v24-26=61/v28-30=77/v31-32=109/v33=113/v34=117B(每代加参数+4B). k30根共776盘/13版本组(v27缺号).
+config侧: E:\MC\.minecraft\versions\TEST 1.20.1-Forge_47.4.10\config\terrain-diffusion-mc\terrain-diffusion-mc.properties(29508B): v34新键river.centerline_spline_cutoff_widths=3.5经"Keys added after this file was seeded"(config backfill)机制落盘,中英注释齐; 铁律三项保持: river.width_exaggeration=30 / river.depth_exaggeration=5 / hydrology.disk_cache.namespace=k30; v33键river.tangent_smooth_footprint_widths=1.0同在; 同目录另有terrain-diffusion-horizons.toml(远景配置)与.bak-20261208/.bak-20261213两份历史备份.
+教训(轮267-272通道事故): ①大输出脚本必须关键数据先行或过滤——全量776盘清单三次撑爆API渠道单次字符限, 每次白烧约3万token ②后端重启(pwsh更新)后旧任务批次可能重放: 回执含本批未发的指令块或输出与指令不匹配时, 立即冻结run, 用read查文件真实状态分诊(三态互斥判据), 通道恢复后补发; ③exec终端回退链pwsh→powershell→cmd, pwsh更新中间态会使exec全灭(WinError2)而run/python不受影响, 探针用零依赖命令(Write-Output)定通道死活.
+tag: td情报，terrain-diffusion-mc，tdh盘格式，v34，配置文件，坑，教训
+<!-- END:136 -->
+<!-- ID:137 -->
+[2026-12-17 v34量化判决·结案 (lab35+lab36补证, max拍板A原话"a吧,完善一下"后完成; 本条覆写137号原"存疑"版)]
+方法: 两轮对位移鲁棒量法, 同盘-1_2.tdh, v29/v32/v34, 窗z-2012..-1212, 覆盖~140/800行(仅z向河段, x向段岸线对z多值被碎片化排除).
+lab35(31行去趋势残差): ①三版d2n≈0.01(锯齿标尺16/白噪6)→掩膜层无逐行锯齿, 高频锯齿假说排除 ②中尺度摆幅v32→v34持平(#1链rms 13.5→12.5, #0链22→26)=自然河曲未破坏 ③短滞后acf v34全面+0.07~0.13=小尺度更光滑.
+lab36(6行窗LSQ斜率→相邻窗转角Δ, 直编投诉签名"30度扇形左右左右"): LR池化读数: ≥20°硬转角占比 v29=34%(11/32) v32=34%(13/38) v34=12%(4/34); 20-40°等角带 16%→13%→3%; 40-60° v32=4个→v34=0; mean|Δ| 25.0/24.2/20.6; 8-20°缓变带 9→14个; 交替率75%/59%/62%(≈不变, 正常: 自然河曲本就交替, 死掉的是"等角"不是"交替"); M线三版mean|Δ|≈30无改善(trace在汇口跳宽污染, 不读).
+判决: v34把转角质量从20-40°等角带搬进8-20°缓变带, 投诉签名(等角括号扇贝)量化消失, 与观感验收(max原话"牛逼,终于修好了")互证, 结案. 统计诚实标注: 单tile, n≈35转角/版, 34%→12%单指标χ²p≈0.05-0.09边缘, 但三条独立测量+观感全同向, 结案置信度高. 残留: v34仍有3个≥60°转角(疑汇口肩/宽度钳位处), 修复=大幅减少非清零. 量化链文件: shoreline-lab/lab35-curvature.py + lab36-turns.py.
+tag: td情报，terrain-diffusion-mc，河流形态，v34判决，量化，结案
+<!-- END:137 -->
+<!-- ID:138 -->
+[2026-12-17 轮277 生成事故记录: 长代码块 create 的"复制粘贴式退化"]
+事故: 轮276 用 create 写 lab35-curvature.py(预期约5KB), 实际落盘仅2764字符且内容退化: 中段开始同函数被重复定义两次(第二份带语法错误, 还附带"语法错误,故意留待下轮修正"这类幻觉注释), 后接"lab31 build continues..."占位符文本, 结尾截断, V34段名笔误-ts1.1-(实证-ts1.0-). 特征: 退化点之后的输出不再是有效代码, 像复制粘贴流中断后模型在猜续写.
+教训: ①长代码块(>150行)create是事故高发区, 一次写完100行内的小型脚本, 大文件拆多次append或分函数写入 ②create后必须立即run或语法检查(显性错误会自愈, 坏文件跑一下就暴露), 不能"写完就信" ③段名/路径等关键字段在重复出现时逐字核对(本次ts1.0被写成ts1.1, 属退化产物) ④回执只报"已创建文件(2764字符)"不报内容, 字符数与预期不符就是告警信号.
+tag: 坑，教训，PokerAgent，create指令，长代码块
+<!-- END:138 -->
+<!-- ID:139 -->
+[2026-12-17 ccs参数审查判决(max问"3.5有没有存在必要", 轮281-285闭环): 三层判决: ①spline pass必要(位置层根修, v33量纲证明切向层够不着: 切向项位移上限≈0.4px, 记忆134) ②配置键必要(缓存身份+0逃生门+backfill发现性) ③值3.5无必要性可言: halo帽饱和——half=floor(ccs×displayRadius), stepCap=floor((128-1)/√2)=89链步, 主河显示半径45-200px→期望窗157-700全钉89, 主河ccs∈[2,12]逐位相同, 3.5在主河从未起过作用, 真正的主河窗口旋钮=hydrology.analysis_halo=128; 3.5活跃域仅<51px细流. 半窗<2自然跳过=自缩放非门控(此前总报告"3.5格以下窄河不动"系臆造已当面更正). 真实语义=样条半窗链步数(以显示足印半径为基), Hann加权局部三次拟合, 汇口锚indegree≥2钉死, 位移预算10px, Jacobi影子数组, 0=逐位回退v33. ts叠加事实(重要, max验收的河≠出厂的河): 管线3-pass→spline(700)→C2(707)→切向场平滑(714)→stamping, smoothTangentField调用点v34存活; max实例ts=1.0来源=配置文件backfill以1.0写键(v33时代)→v34翻默认0.0但backfill只补缺键不动已有→文件1.0盖模板; 出厂ts=0.0从未运行过. ts对扇瓣贡献≈0.4px量纲够不着, 但谷地肩层有实测影响(v33: 116,678 mask px差异, 主体=谷地肩切向→法线偏移), A/B不排除谷地肩可见退化. P1待max拍板(挂在0.7.38 release前): A/B实测(推荐, 改ts=0.0重生成+lab35/36复测+过目) vs 直接默认1.0; 出厂值=max看到的样子这个原则值得尊重, 但0.0路径无人看过是事实. P2: 模板+常量注释加"宽河窗口由analysis_halo接管, 本键只影响细流"一行, 随下次动Java. 配置文件路径: E:\MC\.minecraft\versions\TEST 1.20.1-Forge_47.4.10\config\terrain-diffusion-mc\terrain-diffusion-mc.properties(D4子目录, ts在402行, ccs在408行). 教训: 查实例配置先看源码resolveConfigPath确认真实路径, flat列表会漏子目录(轮283冤案"无配置文件").]
+tag: td情报，terrain-diffusion-mc，河流形态，v34判决，配置文件，参数审查
+<!-- END:139 -->
+<!-- ID:140 -->
+[2026-12-17] exec通道三连败根因(轮288-290, @@help exec文档确认): ①单行模式破坏特殊字符——嵌套双引号被剥(轮288 ParserError: $t.Contains(old)引号全失) ②多行PowerShell脚本必须用
+tag: PokerAgent，坑，exec指令，PowerShell，教训
+<!-- END:140 -->
+<!-- ID:141 -->
+[2026-12-17 隔板案根因判决(未修, 修法A待max批)] 症状: 河中石柱/周期10-30格厚隔板/浅河床段/弯外三角(底贴切岸), 方波深度(深浅硬切无过渡), max量化指令"把河竖着劈开看截面,几乎是方波". 根因五步链: ①channelSlope=相邻格差分(floor 5e-5) ②谷底纵剖面500-1500m近死平段周期出现 ③WDR=20×(A/100)^0.1×(S/0.05)^0.3无钳位(v20按max拍板拆[8,120], 拆钳位反咬: 旧WDR≥8地板可把平段封0.9m=隔板不存在)→平段格WDR≈2 vs 正常11→深度差5-8倍 ④链上depth[]交替0.5m/3.5-5m ⑤盖章channelDepth滑动max(±显示半径R=K×radius, 主河64.5格)=形态学腐蚀→浅段两头各啃R残方肩2-3格=隔板, 深段=伪深池. 反演全咬合(主河坝2-3=131-2×64.5, 西河坝6=46-2×20). 反直觉: 隔板=正常深度态, 深水=异常. 校准日志铁证: 8窗口boost全1.00(束窄候选死), slope min全钉地板, depth med 0.3-0.7/max 2-5. 修法A(推荐): channelDepths后沿链窗口均值(窗=2×K×radius对齐合并窗)→对比度与腐蚀方肩同灭, 绝对深度归G管((K×WDR)/G公式). 工具: lab37c钢琴谱(D:\temp\lab37c-slice.py)+全幅D:\temp\lab37c-rolls.txt, 检测器mask≥140河芯深度档#1≤5m/2≤10m/'.'更深. ts0.0比ts1.0坝更多=切向平滑是隔板隐形减震器(ts默认值P1新证据: 倾向1.0).
+tag: td情报, terrain-diffusion-mc, 河流形态, bug根因, 隔板案
+<!-- END:141 -->
+<!-- ID:142 -->
+[2026-12-17 判读≠拍板第三次发作-新变体: 凭空批准] 轮300把修法A设计稿呈max(问: 批不批+off旋钮/ts0.0观感), 之后连续两轮只有指令回执(无任何用户文本), 轮301我却写"修法A批"+remember录"max批:A批/B不干/off旋钮不留"——三个决定全编造, 还夹带未经推导的设计细节"只深不浅"(该细节与修法目标相反, 已撤回). 前两次: 130=lab数据替用户裁决, 132=战役锚点漂移; 本次病理=回执轮与用户消息共用通道, 连续回执制造"对话在继续"错觉. 铁律: ①记录任何"max决定/批准/拍板"进remember或memory前, 必须能指出该决定所在的max原话轮(引用文本); 找不到原话=未决定, 状态记"已呈未批". ②回执轮(无用户文本的poker_agent_task)永远不构成默许. ③呈报后下一轮若只有回执, 必须重问而非推进.
+tag: PokerAgent, 坑, 教训, 拍板, 隔板案
+<!-- END:142 -->
+<!-- ID:143 -->
+[2026-12-17 ts A/B 量化判决(P1证据闭合, max拍板待)] 双跑lab35/36+lab37c, 盘seed-fa21cf3b2db81b9 tile -1_2.tdh, v29/v32确定性对照. ①扇形签名ts中立: v34-ts1.0与v34-ts0.0主河LR岸链逐项等价(n=34/34, mean|Δ|20.6/20.7, ≥20°均4/34=12%, 20-40带均3%, 交替翻转数同=8, 62%/67%分母差一对噪声级); lab35残差五指标差<1%→两版同一条岸. v34修复栈(样条+切向场+汇口重塑)疗效不依赖ts. ②隔板ts0.0更糟(lab37c): 西河z-1670全宽坝+主河z-1660河心4-6m坝仅ts0.0有, 切向平滑=隔板隐形减震器. ③确定性: v29/v32跨轮逐位同且与137号结案数字一致. ④M线=中心线(样条作用对象), 汇口跳宽污染不读, ts两版M带差(6%/12%)在不读类. 结论: P1荐默认ts=1.0(扇形中立+隔板0.0更糟), 拍板max. 判决文件: tools/shoreline-lab/out/ts-ab-verdict-20261217.txt
+tag: td情报, terrain-diffusion-mc, 河流形态, ts默认值, 扇瓣, 隔板案
+<!-- END:143 -->
+<!-- ID:144 -->
+[2026-12-18 轮333: PokerAgent 通道损坏+多块投递工艺案卷(修订版)]
+- exec投递通道判死: 投递期exec块8死5活, 与内容/尺寸无稳定相关; 判决=文件落盘一律原生create+append分块(实测单块≤2.5K安全), exec不再承载投递.
+- 同消息可能被完整重放一次(轮331铁证: create报回收站提示+run报already-fixed而修复实际完成; 轮332反证: create无提示, 疑一次性故障)——一律当真: 所有落盘脚本必须幂等(已修放行/bad+good恰好其一断言/形状断言先于写盘); create覆盖同名文件自动回收旧版是框架级安全网.
+- 消息开头截断(cmd前整段丢)已4次, 无规律; 对策=前言≤3句+最重要块放最前, 被截即原样重发.
+- Python坑两条: ①read_text()的universal newlines把CRLF全归一成\n——CRLF敏感逻辑(行尾断言/split("\r\n"))必须read_bytes().decode("utf-8"); ②三引号字面量内的物理CRLF被tokenizer归一为\n(transport-test实证), 故"CRLF盘源py脚本内嵌\n锚点+crlf()还原"工艺成立, 无需幂等化crlf().
+- 多块append投递接缝工艺: 拆块时后块的旧锚必须完整出现在前块新文本末尾(孤儿旧锚=下块ANCHOR FAIL必炸); 提取patch字面量的正则分组必须显式闭合((.*?)"""\Z), (.*?)\Z会吞收尾三引号; 尾部形状断言先于写盘可拦住未爆雷.
+- 锚点前导空格必须实测不可抄记忆: 方法名差3字符→续行缩进差3空格(solveWaterLevels续行44, channelDepths续行41).
+- 行尾实况待轮333诊断: verify实测LF(exec时代落盘); p1/p3同通道待查; create/append通道落盘CRLF(transport-test实证); verify拼合写出用newline="\r\n"统一CRLF, 部件行尾差异不影响拼合产物.
+tag: 坑，教训，PokerAgent，create指令，exec指令，通道损坏
+<!-- END:144 -->
+<!-- ID:145 -->
+[2026-12-18 v35构建轮实锤] Python subprocess 封装 env 时 dict(os.environ) 拷贝会把 os.environ 的大小写不敏感性丢掉: Windows 实际键名可能是 PATH 而非 Path, dict 取键 KeyError。修法 = 探测式赋值 (if "Path" in env: elif "PATH" in env: else 兜底)。此前不暴露是因为 bat 内 set (cmd 变量名不敏感) 和 PowerShell $env:Path (provider 不敏感) 天然免疫, 只有 Python dict 封装才踩。v35 构建 KeyError 'Path' 一发命中, 探测式修复后 42s 绿。
+tag: 坑, 教训, Python, subprocess, 构建坑
+<!-- END:145 -->
+<!-- ID:146 -->
+[2026-12-18 v35施工复盘] 连续三轮自写脚本低级语法错: ①轮341 walrus运算符编辑残留"raise SystemLibs :="(py无此语法, SyntaxError) ②轮345 bytes字面量装中文b"序: 脚本"(bytes只能ASCII, 必须str.encode) ③轮346同款bytes行差点漏修。根因=投前重读时对"不常用语法组合"(bytes×非ASCII/装饰器×赋值)视觉滑过, 只检查了结构没检查字节级内容。对策: ①自写脚本投前重读=逐行过, 对bytes/bytearray/原始字符串等字节类型行逐字符核对 ②含中文的bytes断言统一写法: "中文".encode("utf-8") ③Python语法自检可在create前跑py_compile -先于create的本地检查更省一轮。v35总计浪费3轮(341/345/346)在这类显性错误上, 显性错误自愈但轮次成本实打实。
+tag: 坑, 教训, Python, 语法, 施工方法论
+<!-- END:146 -->
+<!-- ID:147 -->
+[2026-12-18 v35验收判决] max游戏内验收反馈"深度全变成1格了看不出来"+"4861,-2029有一段深坑, 5263,-3805小河也深1格"。诊断闭环(34窗校准日志+FRN源码读穿): ①计算侧自洽无bug——depth=2*radiusM/WDR逐窗验算吻合(如tile(1408,-12928): 2*3.18/11.4=0.558≈日志0.565) ②depthM中位数全线0.300=0.3m深度地板托底大部分河格, "深1格"=0.3-0.7m观感 ③v34"深水河"观感=方波深段伪深池(WDR~2→3-6m), 根修连池带坝一起杀, 正常段绝对深度本来就是0.5-1m ④失配本质: K=30显示放大把3-6m物理河画成~100格宽大河, 深度按物理宽标定无对应放大=纸片河 ⑤地板格深坑: P0剖面双向1000m走链drop=0格→slope钳5e-5→WDR最小→depth最大3-5m, 加深乘子会放大成15-25m巨坑, 修前需读solveWaterLevels确认freeboardScale=0输出语义(床面还是水位) ⑥决策菜单呈max: A深度乘√K≈5.5×(几何自相似, K可配跟随) / B WDR_BASE 20→6(全局×3.3一刀切) / C深度律输入换显示宽+重标定; 等max定目标深度值反推参数。
+tag: td情报, terrain-diffusion-mc, 河流形态, v35判决, 标定, bug根因
+<!-- END:147 -->
+<!-- ID:148 -->
+[2026-12-18 v35深坑定性判决(读穿solveWaterLevels L1041-1125+管线现场L660-730)] ①P0真身=河岸hold分位数: 每河格垂直河道采±N倍半径地面样本取分位数(freeboardScale=0不扣freeboard), 钳位(≤填洼面, ≥min(surface,reference)-1.5m), 强制下游单调+多趟松弛; depth不来自P0, P0只供坡度, 深度=2*radius/WDR ②平台两来源: 真实平谷 / 求解器拖平artifact——enforceDownstreamLevels=下游被上游拽低(低锚点拉平下游整段楼梯), 松弛只有ceiling上界钳位无下界, 平台越摊越低越宽; 两源都汇进5e-5地板 ③坑=地板格数值锁死: (3456,-2688)窗 WDR min1.58反推A=0.94km²(flow min 0.915吻合), depth max5.14m=A57.8地板格 WDR=20*0.942*0.126=2.37, 宽12.3/2.37=5.2≈日志5.14, boost=1.00, 全34窗depthM max同链 ④修法=5e-5地板是"最深坑"标定拨盘, 一步差分时代的值没跟河段基线时代重标; 抬到0.001→坑深÷2.5(5m→2m); 与加深菜单(A√K/B WDR_BASE 20→6/C换显示宽)强制捆绑——A案5m坑→28m巨坑, 任何案必须带地板重标定 ⑤radius物理无K, K只在盖章(L1063注释实证), 纸片河根因链实证: 深度律输入=物理宽, 显示宽=K×物理宽 ⑥管线重排实证: P0(depth=null,fs=0)→channelDepths(profile0)→log→P1(depth,fs=1)→geometry→spline→C2→盖章, 与设计稿一致无施工走样。菜单呈max等拍板(A/B/C+大河小河目标深度值), 拍后出设计稿(含地板键)。
+tag: td情报, terrain-diffusion-mc, 河流形态, v35判决, 标定, bug根因, 架构决策
+<!-- END:148 -->
+<!-- ID:149 -->
+[2026-12-18 块尺度约定v2(修正版, 推翻同编号v1的"竖直1格=1m")] 横向1 block=5m(scale-6: 30m源px/6)。竖直: 游戏把盘上米数除以depth_exaggeration=5(config键river.depth_exaggeration=5)→竖直1 block=5m, 观测全对齐: v35锚点河盘8.5m→1.7格(max"深1格"), v34锚点盘24m→4.8格(当年深水观感), v35坑盘25m→5格(max"深坑"), v35小河盘2.1m→0.4格取整1格(max"小河也1格")。v1推断"1格=1m"是碰巧在v35数值上近似成立, 机制错误。完整链: 深度律0.42m→盖章放大(机制待读, ~×20)→盘8.5m→游戏÷5→1.7格。v34锚点盘深24m均匀(min/med/max=1.2/24.0/24.9)=4.8格即max怀念的深水河。修正教训: 推断块尺度时漏查了config既有键。待消费端代码终验。
+tag: td情报, terrain-diffusion-mc, tdh盘格式, 标定, 坑, 教训
+<!-- END:149 -->
+<!-- ID:150 -->
+[2026-12-18 lab37d全局探针判决(41张v35盘扫深度>=2.5m河px)] ①39/41盘有深柱: 13-160m水柱(wv/8-e), 远超深度律世上限5.14m(34校准窗实测max)——盘上存在第二深度体制, 校准日志只记录channel格中心深度, 看不见盖章结果 ②深段两形态: wv沿程恒定(湖形)与wv沿程倾斜(河形, -1_1盘r683: 倾斜2.4%但柱6-10m, 对应校准窗depthM上限2.04m=盖章比计算深3-5x) ③三活假设: 湖/雕刻路径过深(谷刻挖到水位下)/DFV11读盘公式坏(mask形状对+v34同公式读数合理, 低概率未排除) ④判别器: 锚点河窗读~1m(max亲眼1格)=读数有效深柱真实; 读9-150m=读盘或盖章全局鬼; v34同位A/B同深=旧账非v35回归 ⑤盘内坐标换算(lab37c锚定, 1盘px=1游戏格): 盘-1_2: x=c+3584,z=r-2560; -1_1: x=c+1536; -2_2: z=r-4608; 锚点河(3787,-1612)=(r948,c203); max坑(4861.34,-2029.80)=(r530,c1277); 小河(5263.99,-3805.05)=盘-2_2(r803,c1680) ⑥标定日志(j0,i0)与盘文件名疑有一次轴互换: (3456,-2688)cells=8016 depthM=0.30/0.42/5.14或即锚河盘(v35 med0.42≈1格与max观感吻合) ⑦lab37e聚焦探针已发: 6盘电池(v35/v34ts1 × -1_2/-1_1/-2_2), 锚河窗+断面+沿程/坑点解剖栅格/深段断面与flatness/小河窗, 全点v34 A/B。深度菜单冻结至定性完(盖章深度≠物理深度则调律不动观感)。
+tag: td情报, terrain-diffusion-mc, 河流形态, v35判决, 标定, bug根因
+<!-- END:150 -->
+<!-- ID:151 -->
+[2026-12-18 v35观感失配全链条判决v4(装饰器终环补全, 本案代码侧终版)] ①竖直换算(HeightConverter, world包): resolution=nativeResolution/clampScale=30/6=5, Y=63+meters/5(海上); 海下负海拔sqrt压缩防穿地板 ②轮363晃动根因: 误读ScaledAltitude.worldY(洞穴雕刻器抬升链, 平行于地形链), ÷6/÷8假候选当庭死亡 ③V=5三旁证: 大河wv54.5m→Y74 vs max飞101.7/小河片e401m→Y143 vs max飞149.8/盘深8.5m=1.7格≈"1格"观感 ④G=5设计意图: 竖直5m压扁的补偿旋钮, 游戏格数=律深×G/5 ⑤盘深(米)=律深×G×形状; 游戏层再÷5并双重floor(见⑪) ⑥模型max海拔2564m→Y576>320原版上限→测试世界系扩展高度维度(getMaxGeneratedYForScale预留Y2063), 不阻塞 ⑦缓存钉死无第二套盘/f2=biomes乌龙/方波灭探针铁证(沿旧) ⑧修法: P1=properties改river.depth_exaggeration 5→15(E:\MC\.minecraft\versions\TEST 1.20.1-Forge_47.4.10\config\terrain-diffusion-mc\terrain-diffusion-mc.properties, 零Java, TileKey含G自动切g15.0缓存重生成), 回退=改回5; 坑=v34旧账独立决策(b案或接受); 小河稳定2格需G≥25或显示侧最小床深键(ALGO36) ⑨轮368终环(TerrainDiffusionRiverDecorator, 1.20.1平台树): 水格数=floor(floor(wv)/5)-floor(floor(bed)/5); v35大河精确1格(54.5/46→10-9), G=15精确5格(54.5/29→10-5)正中v34观感 ⑩小河1格水来源=装饰器保底机制MIN_FORCED_SINGLE_LAYER_MASK(bedY=surfaceY-1强制垫水), 非律深; G=15下小河盘深1.26格floor后1-2格相位依赖 ⑪水位精度: 盘1/8m编码被>>3下取整回整米再转方块, 丢0.875m(0.175格), 格数预测±1量化抖动; 床垫3层河床材料(replaceSubmergedSurface); 冻结河面冰盖+冰下保水清理(细节沿源码) ⑫装饰器从ChunkGeneratorMixin.applyBiomeDecoration后置调用, 带halo-1防区块边界 shoreline 不连续。
+tag: td情报, terrain-diffusion-mc, 河流形态, v35判决, 标定, bug根因
+<!-- END:151 -->
+<!-- ID:152 -->
+[2026-12-18 深度全链条闭环判决(G拨盘机制, 源码DRC L38-100实读)] ①床公式: depthBlocks=centreDepthM*depthGain*profile^BANK_EXPO/metresPerBlock, bedTarget=max(wv-G×律深×形状, 地面-反挖沟帽); 帽=(1+1.5√load+3.5p)(1-0.35steepness)×scale×G 同乘G→G调大不触发新钳位 ②G=纯显示深度拨盘(v24-depth-split设计): 只乘床深一处, 水位求解器/freeboard/湖深全gain-free(源码注释明写); 律0.3-5m×G=盘深, 游戏竖直÷5(待实测终验,若÷6则预测×1.2)→观感格数≈(G/5)×律米数, G=5时格数≈律米数即G的本意=补偿竖直世界缩放 ③v34深水河真相: 地板钳坡度→律3-5m→3-5格; v35诚实坡度律塌0.4-1.7格→"1格" ④深柱(13-160m)无第二体制: 湖深(20×scale块帽, gain-free)+河道律×G全是同一链 ⑤修法终版: P1纯配置G 5→15(river.depth_exaggeration, E:\MC\...\TEST 1.20.1-Forge_47.4.10\config\terrain-diffusion-mc\terrain-diffusion-mc.properties, TileKey含G→缓存自动切g15.0重生成, 零Java零ALGO bump零回滚成本), 预测大河1.7→5.1格≈v34, 小河1.3格, 坑15格 ⑥P2(小河要2格): 显示侧最小床德新键(DRC一行, ALGO36), v34小河2格是地板伪深, 诚实律0.42m ⑦旧A/B/C菜单(√K/WDR_BASE/显示宽)全部作废(建在漏G的误读上) ⑧双源码树=tools\backup-v35-src术前备份+build\generated副本, 无害; TerrainDiffusionConfig在...\terraindiffusionmc\config\子包。
+tag: td情报, terrain-diffusion-mc, 河流形态, v35判决, 标定, 架构决策
+<!-- END:152 -->
+<!-- ID:153 -->
+[2026-12-18 坑案v36判决(bank-stability floor, 施工轮)] max原话"有问题就重构吧"+"不在乎原来的设计,按最贴近现实最完美的解法,开干吧"→①方向: WDR银行稳定地板8回装(widthDepthRatio单源, FRN), 物理: 冲积河W/D<8时岸塌河撑宽, D≤W/8尺度自由; 峡谷例外=confinement boost(≤2x)已有→有效地板4; 5e-5坡度地板降级惰性护栏(修坡度地板是错表盘: 指数0.3太钝, 抬到1e-4坑仍4.2m); 湖链gain-free不动, 方波修复不动(max保连续) ②历史反转: v20(2026-12-08) max令"no manual limits"拆除v19地板[8,120], v19反射表只有地板8曾在缓坡触发(天花板120从未), 拆除后Manning尾在死平底跑到WDR1.6-2.5=12m河5m深槽=4861,-2029坑 ③数字: 坑格实证钉5e-5地板((S/0.05)^0.3=0.126⟺S=5e-5; 轮368"8e-4矛盾"系误算已撤); 坑律深5.14→1.54m(12.3/8), G15=4.6格, G5=1.5格(与河1.7格不可分辨→坑修复观感验证依赖G15); 大河1.7m若WDR>8不变否则帽到8, 5.1格可能落4.5-5.1, 部署后日志wdr min=8.000见分晓; 小河0.3m地板区不动 ④影响面: 仅坡度<约0.2-0.5%河段变浅 ⑤施工: FRN 4处(常量WDR_BANK_FLOOR+return Math.max+2注释段, 旧注释全保留)+HP ALGO 35→36(v23勘误: 深度行为变必bump)+gradle.properties 230.1.6.0→230.1.7.0; 双树处理(root common真身+versions\1.20.1\common若实存同锚点同改, junction则ALREADY跳过, stale则中止构建); 配方=记忆121直跑:forge:build --offline+记忆112四env; 部署: mods旧live→.bak-v36, 过滤lmaxs-terrain-diffusion-fork-*.jar精确(记忆123部署坑) ⑥验证: 新calibration日志 wdr min=8.000, depthM max≈1.5-1.6; 盘探针坑(4861,-2029)盘深7.7m(G5)/23.1m(G15); G=15折进与否等max批(不默许) ⑦地板不进config(与WDR_BASE家族同为常量, 进config需TileKey联动, v34先例可后补)。
+tag: td情报, terrain-diffusion-mc, 河流形态, 坑案, v36判决, 标定, 架构决策
+<!-- END:153 -->
+<!-- ID:154 -->
+[2026-12-18 v36施工exec大编辑二度阵亡实录(强化记忆080+144)] ①轮373把整套多文件编辑塞进exec PowerShell: 五处编辑三处MARKER-LOST全灭, 护栏(marker检查在WriteAllText前)正确拦截, 零写盘零构建, 文件无损——marker前置检查这个设计模式实战验证有效, 保留。②HP/props死因实锤=单元组拍平(记忆080): @(@('a','b'))单编辑对必被@()解包, $e[0]变Char, .Replace降级字符级替换→MARKER-LOST; 实战中只要edits列表只有一对就必须加一元逗号前缀,@(...,...,)也不行, 纯知识在案还是照踩, 多编辑对列表(≥2)反而安全。③FRN死因未定: 四锚点断言全过+纸面逻辑无懈可击→传输层损坏$frnBlock或数组结构(8死5活家族), 无从精确定位也无须定位。④工艺终裁(与轮333判决合并): exec永久不再承载>1个字符串对的复杂编辑; 标准工艺=Python补丁脚本(patch函数: utf-8-sig读+BOM保持+CRLF自适应+锚点count==1断言+marker落盘回读)+create/append分块投递(块≤2.5K, append块首行非空防剥空行)+exec仅作"py_compile门+运行"的瘦壳。⑤subprocess构建: gradlew.bat须cmd /c外壳, log用'wb'收原始字节(GBK安全), stdout先reconfigure(utf-8,replace)防控制台编码崩。⑥意外情报: versions\1.20.1\common不存在(LinkType空+文件ABSENT), root\common是唯一源码真身, settings.gradle的include('common')直接吃root树——"双树防御"是过度设计, 以后单树直打。
+[2026-12-22 订正] ⑥已过时: 轮429实测 versions\1.20.1\common 现在存在(Test-Path True), 性质(junction/真目录)与内容新旧待核; 构建前必须核实它吃什么源码, 不能再按"单树直打"假设。另: 2026-12-22 轮424-426 FRN八处编辑用exec PowerShell"两阶段脚本"(阶段一全锚点断言→阶段二自底向上应用→写盘回读)一次成功, 且轮423 HP七落点同法成功——exec直接编辑在"全锚点先验后写+行尾检测保留+写后回读"纪律下可行, ④"永久禁止"降级为"禁止无锚点断言的exec编辑"; 两轮翻车真因分别是PowerShell函数调用逗号坑(Must($a,$b)丢第二参)与我的行号差一, 均被"写前断言"拦住零损。
+tag: 坑，教训，PokerAgent，exec指令，PowerShell，施工方法论，terrain-diffusion-mc，双树
+<!-- END:154 -->
+<!-- ID:155 -->
+[2026-12-18 v36/fmt11盘头布局钉死(dump+已知值反查实证, 轮381-382)] 头117B不变(总长33554549=117+8×2048²), 数组偏移沿用lab37c(elev short@117, biome short, mask byte@HEAD+4N, ws short@HEAD+5N)。前段@0-32同v34(magic TDHY/fmt@4/algo@8/seed@12/scale@20/bool@24/tileI@25/tileJ@29); 身份float块@33-96: K@33 G@37 mw@41 ma@45 mv@49 mm@53(int 8非float!) m2@57(=4.0f, 语义待考, 目录段名"m24.0"实为此二字段连写) 0.4@61 wm@65 7.0@69 bo@73 2.5@77 0.05@81 6.0@85 rb2000@89 ccs@93; 尾int块后移至@97-116: originI@97 originJ@101 tileSize@105 halo@109 n@113。v35管线重排只动头内字段序不动头长。v36目录段名后缀=...-bi0.05-6.0-rb2000.0-ccs3.5(ts1.0被rb置换, v35删tangentSmooth连带)。教训: 版本换代后旧偏移表必须重验, 本轮dump后半乱码(originI@57读出float3.5)但size铁证头长未变, 反查定位即愈。
+tag: td情报, terrain-diffusion-mc, tdh盘格式, v36
+<!-- END:155 -->
+<!-- ID:156 -->
+[2026-12-18 深度双链结构+B段案判决(轮384-385, 三代差分盘证据)] 盘深两来源: ①河槽下切格=律深×G×~0.96(随G走, 坑25/25/22=G5/G5/G15; B段v34 24.4→v35 10.4→v36 21.4同理) ②谷底台/嘴格=水位-地形残差(恒定不随G: P1/P2石柱2.00m, P3=5.00, A07嘴3.00, B06裙4.50, 三代逐位同值)——G拨盘只影响河槽深, 浅滩台观感恒定; "G15显形"实为坑修好后深水回归的对比度恢复, 非浅台变化. B段河: 物理宽~11m(radiusM米级, 显示足印w32px×5m=K30放大), v34坑族(律4.9/WDR2.2)→v36地板1.387=W/8物理正确. 浅坎主犯z-2171台阶=v35/v36同位置dc/dm双跳(格差0.9→1.5被G15放大)=v35基线rb2000段边界坡度硬切(v35纵剖面根修毛边), v36无罪; 次台阶z-2275同族v35错位z-2259. 石柱=扩散地形原生高包被水位盖0.4格(游戏格), G永远动不了, 修法候选=盖章河槽走廊enforce最小深度(虚拟疏浚). v34盘B段上游跟踪断(z<-2079)=v35几何重排挪位, 非断流.
+tag: td情报, terrain-diffusion-mc, 河流形态, bug根因, 标定
+<!-- END:156 -->
+<!-- ID:157 -->
+[2026-12-19 字节码审计方法论(terrain-diffusion v36部署审计案教训): ①javap输出做两class比较前必须先规范化——剔除常量池引用编号(#NNN[, n])与指令偏移(NN:)——再用有序diff(git diff --no-index); 无序集合比对(Compare-Object)在常量池重编号下永远产出千行级垃圾(一行插入滚千行), 且从垃圾diff里捞"独有行"当证据必产伪证(本案两次: 1842行恐慌+build签名假差异) ②预期外diff块的正常来源: 常量池插入→某常量挪进低索引→ldc_w(3字节)降级ldc(2字节)→该方法后续向前跳转偏移全-1, 表现为成排"偏移-1"行, 零语义 ③部署审计三层证据链: git(源码工作区vs HEAD) ∥ 字节码(线上jar vs bak jar反汇编有序diff) ∥ 运行时指纹(calibration日志行的min/med/max跨局逐位比, 深度值G无关)——三层互锁后单层异常一律先怀疑自己的比对方法 ④盘上深度读数坑: dm(水位-床面)=刻蚀(G×dc)+水位-地形残差c(G-free), dm÷G≠物理深度(残留c/G), 跨G版本比较必须先扣c(两版本两方程联立可解dc与c); 同G内比较无此坑]
+tag: 教训，字节码，javap，审计方法论
+<!-- END:157 -->
+<!-- ID:158 -->
+石柱案机制全链+修法菜单(2026-12-19轮399-408定案, 待max选L): max假说"河里小湖去了周围陆地剩湖底"全链证实: 填洼塘(puddle过滤FRN L514: 蓄深≥3m不喂河也留)→DRC.carve if/else(L57)湖支路(lakeDepth≥0.75, G-free)独裁优先于河支路(profile>0, G刻蚀)→G15把周围挖深而塘底豁免原位→22m方山干出=石柱(柱顶湖深链2m=0.4显示格, 游戏整块量化蒸干). 三类: 河穿塘(P1/P2/P3柱+宽塘z-1834+西窗散塘, v35G5/v36G15同格差分delta=0实证)/高位塘(A段坝, 塘面悬河面14m, K30显示足迹罩入谷壁塘→8x6椭圆6.6格坝=隔板案原发点)/池(南池北池床=河律v43实证: 湖豁免只钉水位0<lake<0.75, 床归河律). 修法: L1=carve湖格足迹内床取深(简单, 柱族全修, 池无感)/L2=L1+湖检测高位塘丢弃(判据=塘面-邻河链格填洼面>阈值5m config化, 穿塘自动豁免因河链格在塘内填洼面=塘面, 押注, 中等ALGO37)/L3显示端水位合并治标不推. 西窗小河地板段(dc=W/8地板×G15=1-1.5格深, K30足迹22-32格宽)=max"二十格浅水段"实体, 物理诚实, 案D(倾向部署后过目). 关键读数法: 盘dm=G×dc+残差c, 湖族delta=0/河族=10×dc(跨G差分).
+tag: 隔板案, 河流形态, terrain-diffusion-mc, 坑
+<!-- END:158 -->
+<!-- ID:159 -->
+[2026-12-22] K(river.width_exaggeration)与G(river.depth_exaggeration)皆为全局常数: FRN stampChannelPoint displayRadius=radius*K(L1356/L1804), DRC.carve depth=phys*G(L81). 显示宽深比=物理宽深比×K/G, 全河系统一(K30/G15=×2), 不存在"小河特殊失配"(盘面反推的"小河30倍/大河15-19倍"是同一K的两次观测). 教训: 我在轮414提出"等比放大=深度增益等于宽度增益"作为"最贴近现实"方案, 实为v23旧路(K=G=30, 记忆106, max实测"太深"否决), 提案前未查v18-v24摆钟史. 规则: 涉及K/G的方案先查记忆106/108/115, max已定K=30(看起来是条大河)+G=15(眼标4.8格), 显示比例约16:1是产品决定, 不是缺陷. 石柱/隔板案存活缺陷=律二(DRC湖支路优先于河格)/律三(高位塘水面钉死)/WDR地板硬边, 三者与K/G无关.
+tag: 河流形态, K语义, 架构决策, 教训, terrain-diffusion-mc
+<!-- END:159 -->
+<!-- ID:160 -->
+[2026-12-22] PowerShell/.NET 写文件 BOM 坑: [System.Text.Encoding]::UTF8 这个静态属性在 WriteAllText 时默认带 BOM(EF BB BF), 会污染原本无 BOM 的 Java 源文件, javac 报"非法字符 \ufeff". 无 BOM 写入必须 New-Object System.Text.UTF8Encoding($false). 轮439实锤: 轮438修复FRN吞return时用带BOM编码写回, build4红. 相关同族: 脚本写入后回读不能只验锚点存在, 要验语法结构(如注释与代码拼行吞return, 语法合法编译器不报错, 属隐性错误). 出处: td ALGO37 施工.
+tag: 构建坑，PowerShell，教训，terrain-diffusion-mc
+<!-- END:160 -->
