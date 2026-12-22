@@ -772,3 +772,16 @@ W>173m 的河无条件被钳 ⇒ W=1000m 时 R=350m=0.35W（弯道半径小于�
 - 文档同步: README 玩家向坑修条目 + docs/HYDROLOGY.md(patch_v36_doc.py 三对编辑: §4 头/WDR 钳位注/§4.2 v36 段)+ 本条目; 施工脚本不入库(repo 惯例, patch_v36*.py 待清理)。
 - 配套: 实例 properties G 5→15(river.depth_exaggeration 纯显示拨盘, TileKey 含 G → 缓存自动切目录重生成)。
 - 待验证环: max 开游戏(v36 盘+g15 缓存重生成) -> 三案同场过目: 扇形(v34)+方波(v35)消失+坑变正常深水段(~4.6 格, 大河~5 格) -> 数据侧对账: 盘探针坑(4861,-2029)+校准日志 grep(wdr min=8.000, depthM max≈1.5-1.6)。
+
+(2026-12-22 23:45) 辫状河 Phase 0 结案: max 拍板辫状河继续做但去蜿蜒先行。当前任务 = 山地河去蜿蜒正确性修复(陡坡河不该全幅 11W 蜿蜒), 独立设计稿 STEEP-MEANDER-FIX.md 施工中, Java 冻结至批复。
+
+
+## 2026-12-23 v38 山地河去蜿蜒门施工完成(steep-slope de-meander gate, max "直接干,我去吃饭,干完给我报告,我再批改" 批文)
+
+- 上一段"(2026-12-22 23:45)"中"Java 冻结至批复"已过时: max 已批设计稿三点+施工放行, v38 已施工部署。
+- 病根: 蜿蜒律 v28 全域等幅(11W 波长 × 双频段振幅), 山地陡坡小河现实原型走直线(Lazarus & Constantine 2013: sinuosity 由阻力/坡度比控制), 生成结果全幅蜿蜒 = 形态学错误。
+- 修法: 去蜿蜒门。axis = 走链坡度 × 汇流面积^-flow_exp(log-smoothstep 0.002→0.01), 轴值过 low 开始压双频段振幅、过 high 完全走直; 波长(11W Leopold 尺律)不动, 振幅衰减→弯曲半径 R=λ²/(4π²A) 变大→河变直。坡度源=tangent 走链(240m 端点高差÷欧氏累计步长), 绕开 shape→P0→reachSlope 单向链死结。陡+大河轴值永不达 high(留给未来辫状河判别器同轴接棒)。
+- 施工: 四件套 — Config 四键(river.meander_gate_{enabled,slope_low,slope_high,flow_exp}, 默认 true/0.002/0.01/0.44) + FRN 门(slope 走链采集 L829-887 / gate 计算与双频段同乘 L949-975 / low 钳 1e-6 防 log 炸 / config 循环外 hoist) + HP 缓存身份(ALGO 38 / DISK_FORMAT 13 / TileKey 四字段+磁盘读写同步) + 资源 properties 四键(backfill 自动追加旧配置尾部); 版本 230.1.9.0。enabled=false 或 low≥high = 逐位 v37 回退。
+- 构建+部署: BUILD SUCCESSFUL 1m15s(DNS 抽风插曲: 路由器 DNS 间歇死复发, pin-hosts-v38.ps1=DoH 新 IP 钉 hosts+finally 还原, v34 战术通用化); 230.1.9.0(20261223003407) 入 TEST mods, 旧 230.1.8.0→.bak-v38。
+- 待验证环: max 开游戏(v38 盘+缓存自动重生成, ALGO38 键切换) → 山地陡坡小溪走直/平原大河逐位不动(锚河 axis=0.0017 不咬)/山脚过渡带对数渐变 → 初值校准批改(纸面推算: 溪 A=100×S0.08→axis 0.0106 刚过 high; 主流 A=6000→0.0017 不到 low; flow_exp=0.44 为记忆值未核文献)。四键全在缓存身份, 改 properties 重启即生效零重建。
+- v38 改动未 commit, 待 max 批改后一并; 设计稿 docs/STEEP-MEANDER-FIX.md 状态已翻已部署。

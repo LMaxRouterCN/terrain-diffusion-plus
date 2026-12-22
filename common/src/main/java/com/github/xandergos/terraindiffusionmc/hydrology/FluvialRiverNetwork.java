@@ -825,6 +825,8 @@ public final class FluvialRiverNetwork {
         float[] tangentR = new float[count];
         float[] tangentC = new float[count];
         float[] floorRaw = new float[count];
+        // [v38-steep-straight] local reach slope (height drop / walked chain length) feeding the de-meander gate
+        float[] slope = new float[count];
         HydrologyParallel.forEachTask(count, position -> {
             int idx = channelCells[position];
             int row = idx / width;
@@ -832,9 +834,14 @@ public final class FluvialRiverNetwork {
             // Flow direction from the cell a few reaches downstream, or from upstream at an outlet.
             int target = idx;
             int steps = 0;
+            // [v38-steep-straight] euclidean chain length for the local slope; each D8 hop is 1 or sqrt(2) pixels
+            float walkedM = 0.0f;
             while (steps < tangentSteps) {
                 int next = downstream[target];
                 if (next < 0 || !visible[next]) break;
+                int hopR = (next / width) - (target / width);
+                int hopC = (next - (next / width) * width) - (target - (target / width) * width);
+                walkedM += (float) Math.sqrt(hopR * hopR + hopC * hopC) * metres;
                 target = next;
                 steps++;
             }
@@ -873,6 +880,11 @@ public final class FluvialRiverNetwork {
             int right = scanValleySide(reference, centreRow, centreCol, perpRow, perpCol, ground,
                     VALLEY_FLOOR_RISE_M, scanPx, height, width);
             floorRaw[position] = 1.0f + left + right;
+            // [v38-steep-straight] local slope from the walked chain, clamped non-negative; an outlet cell
+            // with no downstream walk keeps slope 0, which the gate reads as flat (gate 1, no change)
+            slope[position] = steps > 0
+                    ? Math.max(0.0f, (reference[idx] - reference[target]) / Math.max(walkedM, metres))
+                    : 0.0f;
         });
 
         // A valley's width is a property of the reach, not of one cell's scan.
@@ -895,6 +907,14 @@ public final class FluvialRiverNetwork {
         float meanderSecondAmpWidths = TerrainDiffusionConfig.meanderSecondAmplitudeWidths();
         float widthModulationFraction = TerrainDiffusionConfig.riverWidthModulationFraction();
         float widthModulationLambdaWidths = TerrainDiffusionConfig.riverWidthModulationWavelengthWidths();
+        // [v38-steep-straight] de-meander gate config, hoisted once per pass like the quartet above
+        // (synchronized Properties lookups; the loop below runs per channel cell).
+        boolean meanderGateEnabled = TerrainDiffusionConfig.meanderGateEnabled();
+        float meanderGateSlopeLow = TerrainDiffusionConfig.meanderGateSlopeLow();
+        float meanderGateSlopeHigh = TerrainDiffusionConfig.meanderGateSlopeHigh();
+        float meanderGateFlowExp = TerrainDiffusionConfig.meanderGateFlowExp();
+        // [v38] the log-space smoothstep needs a strictly positive low bound; a configured 0 clamps here
+        float meanderGateLowPositive = Math.max(meanderGateSlopeLow, 1e-6f);
         HydrologyParallel.forEachTask(count, position -> {
             int idx = channelCells[position];
             loadOut[idx] = normalizedLoad(accumulation[idx]);
@@ -931,9 +951,27 @@ public final class FluvialRiverNetwork {
             int row = idx / width;
             int col = idx - row * width;
             float widthM = 2.0f * used * metres;
+            // [v38-steep-straight] de-meander gate: real mountain streams (steep + small) run straight or
+            // faintly curved (Lazarus & Constantine 2013: sinuosity falls as slope dominates); the gate fades
+            // both bands' amplitude while the Leopold wavelength lambda = 11 W stays untouched (a smaller
+            // amplitude bends the radius R = lambda^2 / (4 pi^2 A) gentler, straightening the reach). The axis
+            // slope x accumulation^-exp reserves steep-big rivers for the braided discriminator (same axis).
+            // Log-space smoothstep between low and high. Identity escapes: the gate disabled, degenerate
+            // bounds (low >= high), or a flat reach all read as gate 1 - bit-identical v37; flow_exp 0
+            // collapses the axis to pure slope (the gate stays, it just stops separating big from small).
+            float meanderGate = 1.0f;
+            if (meanderGateEnabled && meanderGateSlopeLow < meanderGateSlopeHigh) {
+                float axis = slope[position] * (float) Math.pow(Math.max(1.0f, accumulation[idx]), -meanderGateFlowExp);
+                if (axis >= meanderGateSlopeHigh) {
+                    meanderGate = 0.0f;
+                } else if (axis > meanderGateLowPositive) {
+                    float t = (float) (Math.log(axis / meanderGateLowPositive) / Math.log(meanderGateSlopeHigh / meanderGateLowPositive));
+                    meanderGate = 1.0f - t * t * (3.0f - 2.0f * t);
+                }
+            }
             float physicalAmpM = Math.min(
                     meanderAmpWidths * widthM,
-                    meanderValleyFraction * floorPx[position] * metres);
+                    meanderValleyFraction * floorPx[position] * metres) * meanderGate;
             float amplitudeM = physicalAmpM * widthExaggeration;
             float offsetPx = 0.0f;
             // Grid resolvability gate: a wavelength shorter than river.meander_min_wavelength_px
@@ -964,8 +1002,10 @@ public final class FluvialRiverNetwork {
             // alone (the uncapped band produced wall-hugging hairpins on valley rivers: the
             // varicose-vein symptom). Wide floodplains keep the full second band.
             float valleyBudgetM = meanderValleyFraction * floorPx[position] * metres;
+            // [v38-steep-straight] the second band shares the gate, so the two bands keep a constant energy
+            // ratio while the whole belt fades to zero on steep reaches.
             float secondPhysicalM = Math.min(meanderSecondAmpWidths * widthM,
-                    Math.max(0.0f, valleyBudgetM - physicalAmpM));
+                    Math.max(0.0f, valleyBudgetM - physicalAmpM)) * meanderGate;
             float secondAmpM = secondPhysicalM * widthExaggeration;
             float secondLambdaPx = meanderSecondLambdaWidths * widthM * widthExaggeration / metres;
             if (secondAmpM > 0.5f * metres && secondLambdaPx >= meanderMinWavelengthPx) {

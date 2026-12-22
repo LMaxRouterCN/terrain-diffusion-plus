@@ -722,3 +722,11 @@ tag: 河流形态, K语义, 架构决策, 教训, terrain-diffusion-mc
 [2026-12-22] PowerShell/.NET 写文件 BOM 坑: [System.Text.Encoding]::UTF8 这个静态属性在 WriteAllText 时默认带 BOM(EF BB BF), 会污染原本无 BOM 的 Java 源文件, javac 报"非法字符 \ufeff". 无 BOM 写入必须 New-Object System.Text.UTF8Encoding($false). 轮439实锤: 轮438修复FRN吞return时用带BOM编码写回, build4红. 相关同族: 脚本写入后回读不能只验锚点存在, 要验语法结构(如注释与代码拼行吞return, 语法合法编译器不报错, 属隐性错误). 出处: td ALGO37 施工.
 tag: 构建坑，PowerShell，教训，terrain-diffusion-mc
 <!-- END:160 -->
+<!-- ID:161 -->
+[2026-12-23] v38-steep-straight 架构决策 (230.1.9.0): 山地河去河曲门。axis = slope × accumulation^-0.44 (log-smoothstep 0.002→0.01), 只衰减振幅, 波长11W(Leopold尺律)不动, 两频段同乘gate保能量比恒定。坡度源=tangent走链(240m端点高差÷欧氏累计步长), 绕开 shape→solveWaterLevels(P0)→reachSlope 单向链死结(真剖面坡度在蜿蜒阶段不存在)。陡+大河axis永不达high(留给未来辫状河判别器, 同轴S·A^-γ接棒)。设计依据 Lazarus & Constantine 2013 (sinuosity由阻力/坡度比控制, 20河88%方差)。配置 river.meander_gate_{enabled,slope_low,slope_high,flow_exp}, enabled=false 或 low≥high = 逐位v37回退; exp=0=纯坡度判据(门仍在, 大小河不分)。γ=0.44为记忆值待核, 校准轮收紧。
+tag: td情报, terrain-diffusion-mc, 河流形态, 架构决策
+<!-- END:161 -->
+<!-- ID:162 -->
+[2026-12-23] 路由器DNS抽风复发(第二次): 构建v38时 repo.spongepowered.org UnknownHost, 与2026-12-17 v34同病(路由器192.168.2.1间歇死~50% UnknownHost)。pin-hosts-v38.ps1=v34战术通用化(DoH取当前IP→钉hosts→构建→finally字节级还原; DoH失败回退12-17旧IP, 均Cloudflare anycast)。本次DoH新IP: maven.fabricmc.net=104.21.33.240, repo.spongepowered.org=104.26.3.187; plugins.gradle.org与maven.minecraftforge.net DoH失败但旧IP仍通。复发周期约6天, 构建挂UnknownHost时先跑此脚本。
+tag: 网络环境, 构建坑, td情报
+<!-- END:162 -->

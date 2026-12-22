@@ -115,6 +115,21 @@ public final class TerrainDiffusionConfig {
     /** [v34] Fallback for river.centerline_spline_cutoff_widths: centreline spline window in display footprints; 0 disables the pass. [v34-audit 2026-12-17] Wide-river saturation: the half-window is capped at floor((halo-1)/sqrt(2)) chain steps (89 at halo=128), so wide rivers pin at the cap and ignore this value - the effective wide-river window knob is hydrology.analysis_halo. Active domain: streams below the cap + the 0 master switch. */
     private static final float DEFAULT_RIVER_CENTERLINE_SPLINE_CUTOFF_WIDTHS = 3.5f;
 
+    /** [v38-steep-straight 2026-12-23] Fallback for river.meander_gate_enabled: master switch of the steep-slope
+     * de-meandering gate. Real mountain streams (steep + small) run straight or faintly curved; the gate fades
+     * both meander bands' amplitude (wavelengths untouched) as the axis slope x accumulation^-exp rises.
+     * false = bit-identical v37. */
+    private static final boolean DEFAULT_MEANDER_GATE_ENABLED = true;
+    /** [v38] Fallback for river.meander_gate_slope_low: axis value (slope x accumulation^-exp) below which the
+     * gate stays 1, full meander. */
+    private static final float DEFAULT_MEANDER_GATE_SLOPE_LOW = 0.002f;
+    /** [v38] Fallback for river.meander_gate_slope_high: axis value above which the gate is 0, straight reach;
+     * log-space smoothstep between low and high. */
+    private static final float DEFAULT_MEANDER_GATE_SLOPE_HIGH = 0.01f;
+    /** [v38] Fallback for river.meander_gate_flow_exp: accumulation exponent of the axis (0.44 Leopold-style
+     * discharge scaling, calibratable); 0 collapses the axis to pure slope. */
+    private static final float DEFAULT_MEANDER_GATE_FLOW_EXP = 0.44f;
+
     static {
         loadDefaults();
         Path configPath = resolveConfigPath();
@@ -703,6 +718,26 @@ public final class TerrainDiffusionConfig {
     /** [v31] Point-bar (inner) bank modulation wavelength in channel widths. */
     public static float bankInnerWavelengthWidths() {
         return readFloatInRange("river.bank_inner_wavelength_widths", DEFAULT_BANK_INNER_WAVELENGTH_WIDTHS, 1.0f, 100.0f);
+    }
+
+    /** [v38-steep-straight] Master switch of the steep-slope de-meandering gate. */
+    public static boolean meanderGateEnabled() {
+        return readBoolean("river.meander_gate_enabled", DEFAULT_MEANDER_GATE_ENABLED);
+    }
+
+    /** [v38] Axis value below which the gate stays 1 (full meander). */
+    public static float meanderGateSlopeLow() {
+        return readFloatInRange("river.meander_gate_slope_low", DEFAULT_MEANDER_GATE_SLOPE_LOW, 0.0f, 1.0f);
+    }
+
+    /** [v38] Axis value above which the gate is 0 (straight reach). */
+    public static float meanderGateSlopeHigh() {
+        return readFloatInRange("river.meander_gate_slope_high", DEFAULT_MEANDER_GATE_SLOPE_HIGH, 0.0f, 1.0f);
+    }
+
+    /** [v38] Accumulation exponent of the gate axis; 0 = pure slope discriminator. */
+    public static float meanderGateFlowExp() {
+        return readFloatInRange("river.meander_gate_flow_exp", DEFAULT_MEANDER_GATE_FLOW_EXP, 0.0f, 1.0f);
     }
     private static void loadDefaults() {
         boolean loadedFromResource = false;
