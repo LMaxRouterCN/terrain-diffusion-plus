@@ -105,6 +105,14 @@ public final class FluvialRiverNetwork {
     private static final float VALLEY_INFLUENCE_RADII = 2.5f;
     private static final float EPS = 1e-5f;
     private static final float CHANNEL_SAMPLE_STEP_PX = 0.20f;
+    /** [v40-braided-weave 2026-12-24] One thread band of the valley floor, in display widths:
+     *  the derived thread count is 1 + g*(B/W - 1)/this. */
+    private static final float BRAIDED_THREAD_SPACING_WIDTHS = 1.5f;
+    /** [v40-braided-weave] Share exponent: thread radius and depth scale as mother * share^0.4
+     *  (flow-preserving miniature, width/depth holds). */
+    private static final float BRAIDED_THREAD_SHARE_EXP = 0.4f;
+    /** [v40-braided-weave] Weave phase seed: an independent value-noise lattice (v31 pattern). */
+    private static final long BRAIDED_WEAVE_SEED = 0x3C6EF35FL;
     private static final int RIVER_BIOME_DILATION_BLOCKS = 2;
     private static final int CHANNEL_LOCK_COUNT = 4096;
     private static final int[] DR = {-1,-1,-1, 0,0, 1,1,1};
@@ -707,12 +715,36 @@ public final class FluvialRiverNetwork {
         float[] profile0 = solveWaterLevels(surface, valleyReference, downstream, flood.order, flood.orderSize,
                 visible, lake, channelCells, shape, null, height, width, pixelSizeM, 0.0f);
         long t2a = System.nanoTime();
+        // [v40-braided-weave] weaving config hoisted once per window (synchronized Properties
+        // lookups, the v28/v38 pattern). The gate field carries channelDepths' gate out for the
+        // budget and weave passes below; null = weaving off, bit-identical v39.
+        final int braidedThreads = TerrainDiffusionConfig.braidedThreads();
+        final float[] braidedGateField = braidedThreads > 1 ? new float[n] : null;
         float[] depth = channelDepths(profile0, downstream, dominantUpstream, accumulation, channelCells,
-                shape.radius, shape.depthBoost, visible, lake, stepCap, halfBaselineM, width, pixelSizeM, widthExaggeration); // [v37-depth-reach-smooth] K joins for the window scale
+                shape.radius, shape.depthBoost, visible, lake, stepCap, halfBaselineM, width, pixelSizeM, widthExaggeration,
+                braidedGateField); // [v37-depth-reach-smooth] K joins for the window scale // [v40-braided-weave] gate out for budget+weave
         long t2b = System.nanoTime();
         // [v25-calibration 2026-12-10] depth-chain stats for field calibration (logChannelCalibration).
         logChannelCalibration(j0, i0, channelCells, accumulation, profile0, downstream, dominantUpstream,
                 visible, lake, stepCap, halfBaselineM, shape.radius, shape.depthBoost, depth, width, pixelSizeM);
+        // [v40-braided-weave 2026-12-24] Pass 1 of 2: the valley-bottom budget. It cannot live
+        // inside shapeReaches - the gate's calibrated domain is reachSlope on the P0 profile, and
+        // P0 itself depends on shapeReaches output - so channelDepths persisted the gate above and
+        // this pass reads it here, after the fact. threads <= 1 keeps the field null and every
+        // call below on the v39 path, bit-identical.
+        final BraidedField braided;
+        if (braidedThreads > 1) {
+            float[][] braidBudgets = braidedBudgets(braidedGateField, channelCells, downstream, accumulation,
+                    visible, shape, valleyReference, TerrainDiffusionConfig.braidedBeltFractionMin(),
+                    height, width, pixelSizeM, widthExaggeration);
+            braided = new BraidedField(braidedGateField, braidBudgets[0], braidBudgets[1], braidedThreads,
+                    TerrainDiffusionConfig.braidedThreadAmplitudeWidths(),
+                    TerrainDiffusionConfig.braidedThreadWavelengthWidths(),
+                    TerrainDiffusionConfig.meanderMinWavelengthPx());
+        } else {
+            braided = null;
+        }
+        long t2c = System.nanoTime();
         // P1: real water levels - freeboard restored from the baseline slope's depth.
         float[] level = solveWaterLevels(surface, valleyReference, downstream, flood.order, flood.orderSize,
                 visible, lake, channelCells, shape, depth, height, width, pixelSizeM, 1.0f);
@@ -742,6 +774,12 @@ public final class FluvialRiverNetwork {
         // [river-redo] belt-and-suspenders: channel cells carry their confined radius even before
         // stamping merges the per-disk values (stamping below max-merges to the same number).
         for (int position = 0; position < channelCells.length; position++) {
+            // [v40-braided-weave] gate-positive cells skip the belt-and-suspenders pre-copy: the
+            // woven stamps below max-merge the per-thread values, and the pre-copy would pin the
+            // mother trunk line as a deep scar down the middle of the braid plain. Cells no
+            // thread stamps keep channelDepth 0 - dry bars, the carver profile gate skips them.
+            // Gate-off cells keep the v39 pre-copy exactly.
+            if (braided != null && braided.gate()[channelCells[position]] > 0.0f) continue;
             channelRadius[channelCells[position]] = shape.radius[channelCells[position]];
             channelDepth[channelCells[position]] = depth[channelCells[position]]; // same belt-and-suspenders for depth
         }
@@ -756,20 +794,22 @@ public final class FluvialRiverNetwork {
         HydrologyParallel.forEachTask(channelCells.length, position -> rasterizeChannelSegment(
                 channelCells[position], level, downstream, accumulation, visible, shape.radius, shape.depthBoost,
                 depth, geometry, profile, load, waterSurface, valleyInfluence, depthBoost, channelRadius, channelDepth, riverSurfaceMin,
-                widthExaggeration, height, width, locks, seed, i0, j0, banks));
+                widthExaggeration, height, width, locks, seed, i0, j0, banks, braided, pixelSizeM)); // [v40-braided-weave] weave fields + metres
         long t5 = System.nanoTime();
         int visibleCount = channelCells.length;
         LOG.info("FluvialRiverNetwork.rasterizeHermiteChannels ({}, {}) n={} visible={} phases (ms): "
-                        + "radius={} reachShape={} p0Levels={} reachDepth={} waterLevels={} centerlineGeometry={} "
+                        + "radius={} reachShape={} p0Levels={} reachDepth={} braidBudgets={} waterLevels={} centerlineGeometry={} "
                         + "centerlineSpline={} tributaryReshape={} stampChannels={} total={}",
-                j0, i0, n, visibleCount, millis(t0, t1), millis(t1, t2), millis(t2, t2a), millis(t2a, t2b),
-                millis(t2b, t3), millis(t3, t4), millis(t4, t4a), millis(t4a, t4b), millis(t4b, t5),
+                j0, i0, n, visibleCount, millis(t0, t1), millis(t1, t2), millis(t2, t2a), millis(t2a, t2b), millis(t2b, t2c),
+                millis(t2c, t3), millis(t3, t4), millis(t4, t4a), millis(t4a, t4b), millis(t4b, t5),
                 millis(t0, t5));
     }
 
-    /** Per channel cell: confined radius, depth boost, and the meander offset of its centre. */
+    /** Per channel cell: confined radius, depth boost, and the meander offset of its centre.
+     *  [v40-braided-weave] floorPx also rides out: the smoothed valley-floor width (channel-position
+     *  indexed), feeding the braid budget pass. */
     private record ReachShape(float[] radius, float[] depthBoost, float[] offsetRow, float[] offsetCol,
-                              float[] tangentRow, float[] tangentCol, float[] load) {
+                              float[] tangentRow, float[] tangentCol, float[] load, float[] floorPx) { // [v40-braided-weave] floorPx joins the record (channel-position indexed)
         float loadOf(int idx) {
             return load[idx];
         }
@@ -1039,7 +1079,7 @@ public final class FluvialRiverNetwork {
             offsetRow[idx] = -tangentC[position] * eased[position];
             offsetCol[idx] = tangentR[position] * eased[position];
         }
-        return new ReachShape(confined, boost, offsetRow, offsetCol, tangentRow, tangentCol, loadOut);
+        return new ReachShape(confined, boost, offsetRow, offsetCol, tangentRow, tangentCol, loadOut, floorPx); // [v40-braided-weave] floorPx out for the budget pass
     }
 
     /** {@code passes} rounds of 0.5 self / 0.25 up / 0.25 down along the reach links. */
@@ -1199,14 +1239,24 @@ public final class FluvialRiverNetwork {
             float[] radius, float[] boost, float[] depth, CenterlineGeometry geometry, float[] profile, float[] load,
             float[] waterSurface, float[] valley, float[] depthBoost, float[] channelRadius, float[] channelDepth, float[] riverSurfaceMin,
             float widthExaggeration, int height, int width, Object[] locks,
-            long seed, int i0, int j0, BankAsymmetry banks) {
+            long seed, int i0, int j0, BankAsymmetry banks, BraidedField braided, float pixelSizeM) { // [v40-braided-weave] weave fields + metres for the thread radius floor
         if (!visible[idx]) return;
         int down = downstream[idx];
         if (down < 0 || !visible[down]) {
-            stampChannelPoint(geometry.row()[idx], geometry.col()[idx],
-                    surface[idx], accumulation[idx], radius[idx], boost[idx], depth[idx], widthExaggeration,
-                    profile, load, waterSurface, valley, depthBoost, channelRadius, channelDepth, riverSurfaceMin, height, width, locks,
-                    seed, i0, j0, geometry.tangentRow()[idx], geometry.tangentCol()[idx], 0.0f, banks);
+            // [v40-braided-weave] outlets weave too: a degenerate one-sample segment
+            // (t = 0, no downstream lerp - weaveChannelSample reads the cell's own gate/budget).
+            if (braided != null) {
+                weaveChannelSample(geometry.row()[idx], geometry.col()[idx], surface[idx], accumulation[idx],
+                        radius[idx], boost[idx], depth[idx], idx, -1, 0.0f, braided,
+                        profile, load, waterSurface, valley, depthBoost, channelRadius, channelDepth, riverSurfaceMin,
+                        widthExaggeration, pixelSizeM, height, width, locks,
+                        seed, i0, j0, geometry.tangentRow()[idx], geometry.tangentCol()[idx], 0.0f, banks);
+            } else {
+                stampChannelPoint(geometry.row()[idx], geometry.col()[idx],
+                        surface[idx], accumulation[idx], radius[idx], boost[idx], depth[idx], widthExaggeration,
+                        profile, load, waterSurface, valley, depthBoost, channelRadius, channelDepth, riverSurfaceMin, height, width, locks,
+                        seed, i0, j0, geometry.tangentRow()[idx], geometry.tangentCol()[idx], 0.0f, banks);
+            }
             return;
         }
 
@@ -1239,10 +1289,194 @@ public final class FluvialRiverNetwork {
             float sectionRadius = lerp(radius[idx], radius[down], t);
             float sectionBoost = lerp(boost[idx], boost[down], t);
             float sectionDepth = lerp(depth[idx], depth[down], t);
+            if (braided != null) {
+                // [v40-braided-weave] the sample becomes a woven thread set (weaveChannelSample).
+                weaveChannelSample(rr, cc, level, flow, sectionRadius, sectionBoost, sectionDepth, idx, down, t, braided,
+                        profile, load, waterSurface, valley, depthBoost, channelRadius, channelDepth, riverSurfaceMin,
+                        widthExaggeration, pixelSizeM, height, width, locks,
+                        seed, i0, j0, geometry.tangentRow()[idx], geometry.tangentCol()[idx], curvatureCross, banks);
+            } else {
+                stampChannelPoint(rr, cc, level, flow, sectionRadius, sectionBoost, sectionDepth, widthExaggeration,
+                        profile, load, waterSurface, valley, depthBoost, channelRadius, channelDepth, riverSurfaceMin, height, width, locks,
+                        seed, i0, j0, geometry.tangentRow()[idx], geometry.tangentCol()[idx], curvatureCross, banks);
+            }
+        }
+    }
+
+    /** [v40-braided-weave 2026-12-24] Weave fields + config threaded to the stamping loop as one
+     *  parameter (the BankAsymmetry pattern). The fields are derived per analysis window, not
+     *  cache identity; the four config keys ride TileKey instead. */
+    private record BraidedField(float[] gate, float[] leftPx, float[] rightPx, int threads,
+                                float amplitudeWidths, float wavelengthWidths, int minWavelengthPx) {}
+
+    /**
+     * [v40-braided-weave 2026-12-24] Pass 1: the valley-bottom budget each side of the meandered
+     * centre, in display pixels. The belt is g-weighted - lerp(beltFractionMin, 1, gate) - because
+     * the real controls on braid-plain width (sediment supply, flow variability) are missing from
+     * the engine and the gate stands in for them: edge-of-domain reaches take a fraction of the
+     * floor, deep-braided reaches spread across all of it. The belt caps at the climb-limited
+     * valley scan (the same wall the meander law stops at, v29 display-space climb) and is charged
+     * the meander offset actually spent (the v32 shared-budget precedent). Gate-zero cells keep a
+     * zero budget and skip the scan entirely - the non-braided map pays nothing for this pass.
+     */
+    private static float[][] braidedBudgets(float[] gate, int[] channelCells, int[] downstream,
+            float[] accumulation, boolean[] visible, ReachShape shape, float[] reference,
+            float beltFractionMin, int height, int width, float pixelSizeM, float widthExaggeration) {
+        int count = channelCells.length;
+        int n = height * width;
+        // Position chain, the same construction as shapeReaches: along-reach smoothing walks positions.
+        int[] positionOf = new int[n];
+        Arrays.fill(positionOf, -1);
+        for (int position = 0; position < count; position++) positionOf[channelCells[position]] = position;
+        int[] downPosition = new int[count];
+        int[] upPosition = new int[count];
+        Arrays.fill(upPosition, -1);
+        for (int position = 0; position < count; position++) {
+            int idx = channelCells[position];
+            int down = downstream[idx];
+            int downPos = down >= 0 && visible[down] ? positionOf[down] : -1;
+            downPosition[position] = downPos;
+            if (downPos >= 0) {
+                int current = upPosition[downPos];
+                if (current < 0 || accumulation[idx] > accumulation[channelCells[current]]) {
+                    upPosition[downPos] = position;
+                }
+            }
+        }
+        float[] rawLeft = new float[count];
+        float[] rawRight = new float[count];
+        HydrologyParallel.forEachTask(count, position -> {
+            int idx = channelCells[position];
+            float g = gate[idx];
+            if (g <= 0.0f) return; // non-braided cell: zero budget, no scan
+            int row = idx / width;
+            int col = idx - row * width;
+            // Belt demand: the g-weighted fraction of the valley floor, magnified into display
+            // space with everything else the K stretch touches (B/W stays K-invariant).
+            float beltPx = lerp(beltFractionMin, 1.0f, g) * shape.floorPx()[position] * widthExaggeration;
+            if (beltPx <= 0.0f) return;
+            // The meander offset this cell already spent is charged to both sides (shared budget).
+            float spentRow = shape.offsetRow()[idx];
+            float spentCol = shape.offsetCol()[idx];
+            float spentPx = (float) Math.sqrt(spentRow * spentRow + spentCol * spentCol);
+            // Per-side climb-limited scan on the shapeReaches normal (+perp = the right side).
+            float perpRow = -shape.tangentCol()[idx];
+            float perpCol = shape.tangentRow()[idx];
+            float rise = MEANDER_CLIMB_M * widthExaggeration; // v29: the wall scales with the demand it bounds
+            int maxSteps = (int) Math.ceil(beltPx) + 1;
+            int left = scanValleySide(reference, row + 0.5f, col + 0.5f, -perpRow, -perpCol,
+                    reference[idx], rise, maxSteps, height, width);
+            int right = scanValleySide(reference, row + 0.5f, col + 0.5f, perpRow, perpCol,
+                    reference[idx], rise, maxSteps, height, width);
+            rawLeft[position] = Math.max(0.0f, Math.min(beltPx, left) - spentPx);
+            rawRight[position] = Math.max(0.0f, Math.min(beltPx, right) - spentPx);
+        });
+        // Four rounds of along-reach easing, the meander offset recipe: budgets ramp into
+        // neighbours instead of jumping at confinement breaks.
+        float[] leftPos = smoothAlongReach(rawLeft, upPosition, downPosition, 4);
+        float[] rightPos = smoothAlongReach(rawRight, upPosition, downPosition, 4);
+        float[] leftGrid = new float[n];
+        float[] rightGrid = new float[n];
+        for (int position = 0; position < count; position++) {
+            int idx = channelCells[position];
+            leftGrid[idx] = Math.max(0.0f, leftPos[position]);
+            rightGrid[idx] = Math.max(0.0f, rightPos[position]);
+        }
+        return new float[][]{leftGrid, rightGrid};
+    }
+
+    /**
+     * [v40-braided-weave 2026-12-24] Pass 2: one Hermite sample becomes a woven thread set. The
+     * thread count is DERIVED, never configured: N = clamp(1 + g*(B/W - 1)/spacing, 1, cap) with
+     * B the budget pass' valley-bottom room and W the display width - a wider valley buys more
+     * threads, a gorge buys none (B and W both live in display pixels, so K cancels and the
+     * magnifier leaves the thread count alone). Side thread k fades in with
+     * smoothstep(clamp01(N - k)): shares slide continuously as the valley widens, no integer
+     * popping (the fan-case lesson). Every thread stamps as a flow-preserving miniature of the
+     * mother section - radius and depth both x share^0.4, so width/depth holds - sharing the
+     * mother tangent, level and flow; only the centre moves. The weave phase is one world-keyed
+     * value-noise lattice sampled at the moving sample position (the v31 bank-noise pattern,
+     * cross-window deterministic), thread k sitting at phase slot k/cap. Displacement is clamped
+     * per side to budget - thread radius, so the thread edge rides the valley wall, never
+     * through it; a wavelength the grid cannot resolve zeroes the amplitude (small streams
+     * degrade to one honest thread). g = 0 exits before any of this on the exact v39 stamp; the
+     * multiply-zero identities below are a second line of defence, not the relied-upon path.
+     */
+    private static void weaveChannelSample(float rr, float cc, float level, float flow,
+            float sectionRadius, float sectionBoost, float sectionDepth,
+            int idx, int down, float t, BraidedField braided,
+            float[] profile, float[] load, float[] waterSurface, float[] valley, float[] depthBoost,
+            float[] channelRadius, float[] channelDepth, float[] riverSurfaceMin,
+            float widthExaggeration, float pixelSizeM, int height, int width, Object[] locks,
+            long seed, int i0, int j0, float tangentRow, float tangentCol,
+            float curvatureCross, BankAsymmetry banks) {
+        // Gate and budgets interpolate along the segment exactly like the mother section values.
+        float g = down >= 0 ? lerp(braided.gate()[idx], braided.gate()[down], t) : braided.gate()[idx];
+        if (g <= 0.0f) {
+            // Identity escape: no gate, the mother stamp - byte for byte the v39 call.
             stampChannelPoint(rr, cc, level, flow, sectionRadius, sectionBoost, sectionDepth, widthExaggeration,
                     profile, load, waterSurface, valley, depthBoost, channelRadius, channelDepth, riverSurfaceMin, height, width, locks,
-                    seed, i0, j0, geometry.tangentRow()[idx], geometry.tangentCol()[idx], curvatureCross, banks);
+                    seed, i0, j0, tangentRow, tangentCol, curvatureCross, banks);
+            return;
         }
+        float leftPx = down >= 0 ? lerp(braided.leftPx()[idx], braided.leftPx()[down], t) : braided.leftPx()[idx];
+        float rightPx = down >= 0 ? lerp(braided.rightPx()[idx], braided.rightPx()[down], t) : braided.rightPx()[idx];
+        float displayRadius = sectionRadius * widthExaggeration;
+        int cap = braided.threads();
+        // Derived thread count from valley capacity (B/W is dimensionless, K cancels).
+        float nThreads = 1.0f + g * ((leftPx + rightPx) / (2.0f * displayRadius) - 1.0f) / BRAIDED_THREAD_SPACING_WIDTHS;
+        nThreads = Math.max(1.0f, Math.min((float) cap, nThreads));
+        // Weave phase: the world-keyed lattice sampled at the moving sample position, normalized
+        // to [0, 1) so one noise period is one weave cycle. Below the resolvability floor the
+        // amplitude demand is zero - small streams stay one honest thread.
+        float lambdaPx = braided.wavelengthWidths() * 2.0f * displayRadius;
+        float amplitudeRaw = lambdaPx >= braided.minWavelengthPx()
+                ? braided.amplitudeWidths() * 2.0f * displayRadius : 0.0f;
+        float phase = 0.5f * smoothValueNoise(BRAIDED_WEAVE_SEED, i0 + rr, j0 + cc, lambdaPx) + 0.5f;
+        // The weave normal: the same perp the budget pass scanned with (+perp = right budget).
+        float perpRow = -tangentCol;
+        float perpCol = tangentRow;
+        float minThreadRadiusPx = MIN_CHANNEL_RADIUS_M / Math.max(1.0f, pixelSizeM);
+        float mainShare = 1.0f;
+        for (int k = 1; k < cap; k++) {
+            // Side share k fades in as N crosses k; an unresolvably thin thread is skipped and
+            // its share returns to the main thread (the water stays in the drawn channel).
+            float share = (g / nThreads) * smoothstep(clamp01(nThreads - k));
+            if (share <= 0.0f) continue;
+            float scale = (float) Math.pow(share, BRAIDED_THREAD_SHARE_EXP);
+            if (sectionRadius * scale < minThreadRadiusPx) continue;
+            mainShare -= share;
+            float delta = threadOffset(phase, k, cap, g, sectionRadius * scale * widthExaggeration,
+                    amplitudeRaw, leftPx, rightPx);
+            stampChannelPoint(rr + delta * perpRow, cc + delta * perpCol, level, flow,
+                    sectionRadius * scale, sectionBoost, sectionDepth * scale, widthExaggeration,
+                    profile, load, waterSurface, valley, depthBoost, channelRadius, channelDepth, riverSurfaceMin, height, width, locks,
+                    seed, i0, j0, tangentRow, tangentCol, curvatureCross, banks);
+        }
+        // Main thread: phase slot 0, the residual share (>= 1/cap, never zero). With every side
+        // share skipped, pow(1, 0.4) = 1 exactly and this is the mother section at the sample.
+        float mainScale = (float) Math.pow(mainShare, BRAIDED_THREAD_SHARE_EXP);
+        float mainDelta = threadOffset(phase, 0, cap, g, sectionRadius * mainScale * widthExaggeration,
+                amplitudeRaw, leftPx, rightPx);
+        stampChannelPoint(rr + mainDelta * perpRow, cc + mainDelta * perpCol, level, flow,
+                sectionRadius * mainScale, sectionBoost, sectionDepth * mainScale, widthExaggeration,
+                profile, load, waterSurface, valley, depthBoost, channelRadius, channelDepth, riverSurfaceMin, height, width, locks,
+                seed, i0, j0, tangentRow, tangentCol, curvatureCross, banks);
+    }
+
+    /**
+     * [v40-braided-weave] Thread k clamped displacement along the weave normal (display px):
+     * the demand is the sine at phase slot k/cap, the allowance is min(amplitude demand,
+     * side budget - thread display radius) floored at zero, so the thread outer edge rides the
+     * budget boundary. A sine on the right half-cycle draws from the right budget, left from the
+     * left; a budget below the thread radius pins the thread to the centre.
+     */
+    private static float threadOffset(float phase, int k, int cap, float g, float threadRadiusDisplay,
+            float amplitudeRaw, float leftPx, float rightPx) {
+        float sine = (float) Math.sin(2.0 * Math.PI * (phase + k / (float) cap));
+        float budget = sine >= 0.0f ? rightPx : leftPx;
+        float allowed = Math.min(amplitudeRaw, budget - threadRadiusDisplay);
+        return g * sine * Math.max(0.0f, allowed);
     }
 
     /**
@@ -2174,7 +2408,8 @@ public final class FluvialRiverNetwork {
     private static float[] channelDepths(float[] profile, int[] downstream, int[] dominantUpstream,
                                          float[] accumulation, int[] channelCells, float[] radius, float[] boost,
                                          boolean[] visible, float[] lake, int stepCap, float halfBaselineM,
-                                         int width, float pixelSizeM, float widthExaggeration) {
+                                         int width, float pixelSizeM, float widthExaggeration,
+                                         float[] gateOut) { // [v40-braided-weave] gate persisted for the weave passes (null = weaving off)
         float[] depth = new float[radius.length];
         float metres = Math.max(1.0f, pixelSizeM);
         // [v39-braided-wdr 2026-12-23] braided-state config hoisted once per pass, mirroring the v38
@@ -2195,6 +2430,7 @@ public final class FluvialRiverNetwork {
             float gate = braidedActive
                     ? braidedGate(slope, accumulation[idx], braidedSlopeRef, braidedTransition, braidedFlowExp)
                     : 0.0f;
+            if (gateOut != null) gateOut[idx] = gate; // [v40-braided-weave] gate out (reachSlope domain, the calibrated one; budget and weave passes read this field)
             float centreDepthM = Math.max(0.3f, widthM / widthDepthRatio(accumulation[idx], slope, gate, braidedWdrBoost));
             if (boost[idx] > 1.0f) centreDepthM *= boost[idx]; // width lost to confinement returns as depth (kept)
             depth[idx] = centreDepthM;

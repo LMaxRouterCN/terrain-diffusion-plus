@@ -142,6 +142,18 @@ public final class TerrainDiffusionConfig {
     private static final float DEFAULT_BRAIDED_TRANSITION = 1.5f;
     /** [v39] Fallback for river.braided_wdr_boost: WDR gain at full gate (target braided-domain WDR 40+; the small steep streams that dominate the domain sit at law WDR ~18, so the gain is sized for them); 0 disables the pass. */
     private static final float DEFAULT_BRAIDED_WDR_BOOST = 1.2f;
+    // [v40-braided-weave 2026-12-24] braided-river Phase 2: thread weaving. The thread count is
+    // DERIVED from the valley-bottom capacity (B/W, BRAIDED-DESIGN.md), so river.braided_threads
+    // is a CAP, not a target; the belt fraction is g-weighted (lerp(min, 1, gate)) because the
+    // real controls (sediment supply, flow variability) are missing and the gate stands in.
+    /** [v40] Fallback for river.braided_threads: maximum thread count; 0/1 = weaving off (bit-identical v39). */
+    private static final int DEFAULT_BRAIDED_THREADS = 3;
+    /** [v40] Fallback for river.braided_thread_amplitude_widths: thread lateral swing in display widths. */
+    private static final float DEFAULT_BRAIDED_THREAD_AMPLITUDE_WIDTHS = 1.0f;
+    /** [v40] Fallback for river.braided_thread_wavelength_widths: thread weave wavelength in display widths. */
+    private static final float DEFAULT_BRAIDED_THREAD_WAVELENGTH_WIDTHS = 6.0f;
+    /** [v40] Fallback for river.braided_belt_fraction_min: g-weighted valley-belt fraction floor (max is 1). */
+    private static final float DEFAULT_BRAIDED_BELT_FRACTION_MIN = 0.25f;
 
     static {
         loadDefaults();
@@ -768,6 +780,28 @@ public final class TerrainDiffusionConfig {
     /** [v39] WDR gain at full braided gate; 0 = pass off (bit-identical v38). */
     public static float braidedWdrBoost() {
         return readFloatInRange("river.braided_wdr_boost", DEFAULT_BRAIDED_WDR_BOOST, 0.0f, 100.0f);
+}
+
+    // [v40-braided-weave] weaving keys; threads is a CAP - N derives from valley capacity (B/W).
+    /** [v40] Maximum braided thread count; 0/1 = weaving off (bit-identical v39). */
+    public static int braidedThreads() {
+        int configured = readInt("river.braided_threads", DEFAULT_BRAIDED_THREADS);
+        return Math.max(0, Math.min(8, configured)); // hard cap 8: share math and stamp cost stay bounded
+    }
+
+    /** [v40] Thread lateral swing amplitude, display widths; >= 0. */
+    public static float braidedThreadAmplitudeWidths() {
+        return readFloatInRange("river.braided_thread_amplitude_widths", DEFAULT_BRAIDED_THREAD_AMPLITUDE_WIDTHS, 0.0f, 100.0f);
+    }
+
+    /** [v40] Thread weave wavelength, display widths; >= 1. */
+    public static float braidedThreadWavelengthWidths() {
+        return readFloatInRange("river.braided_thread_wavelength_widths", DEFAULT_BRAIDED_THREAD_WAVELENGTH_WIDTHS, 1.0f, 1000.0f);
+    }
+
+    /** [v40] g-weighted valley-belt fraction floor; the live fraction lerps from this to 1 with the gate. */
+    public static float braidedBeltFractionMin() {
+        return readFloatInRange("river.braided_belt_fraction_min", DEFAULT_BRAIDED_BELT_FRACTION_MIN, 0.0f, 1.0f);
     }
     private static void loadDefaults() {
         boolean loadedFromResource = false;
