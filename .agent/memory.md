@@ -730,3 +730,7 @@ tag: td情报, terrain-diffusion-mc, 河流形态, 架构决策
 [2026-12-23] 路由器DNS抽风复发(第二次): 构建v38时 repo.spongepowered.org UnknownHost, 与2026-12-17 v34同病(路由器192.168.2.1间歇死~50% UnknownHost)。pin-hosts-v38.ps1=v34战术通用化(DoH取当前IP→钉hosts→构建→finally字节级还原; DoH失败回退12-17旧IP, 均Cloudflare anycast)。本次DoH新IP: maven.fabricmc.net=104.21.33.240, repo.spongepowered.org=104.26.3.187; plugins.gradle.org与maven.minecraftforge.net DoH失败但旧IP仍通。复发周期约6天, 构建挂UnknownHost时先跑此脚本。
 tag: 网络环境, 构建坑, td情报
 <!-- END:162 -->
+<!-- ID:163 -->
+2026-12-23 README待办区过期条目清单(terrain-diffusion-mc主仓库README.md第43/44/45条): ①"dh生成的区块没有水和地物,只有地形"——已由tdh(Terrain Diffusion Horizons)解决,tdh主功能即地物+结构异步生成+水面翻译(源码TdDhWorldGenerator/TdSurfaceBlockMap/TdFlowerMap/TdBiomeDecorator); ②"尝试做个给dh用的加速模组"——tdh本尊,12-05结案(记忆072); ③"河床非常崎岖突起"——v37已修(石柱/塘族, ALGO37取深+溃塘)。待办清理时这三条应删或标已实现。另: tdh河流水面依赖TDP fork, 原版TD降级(无水面/群系色调), 项目最新1.2.1。
+tag: terrain-diffusion-mc, tdh情报, README待办过期, 坑
+<!-- END:163 -->

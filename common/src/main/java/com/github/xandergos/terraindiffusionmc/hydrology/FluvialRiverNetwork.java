@@ -2128,10 +2128,33 @@ public final class FluvialRiverNetwork {
      * below WDR_BANK_FLOOR (alluvial bank stability). Manning's tail diverges as S^-0.3, but real flat
      * rivers answer by widening or aggrading - never by carving W/D < 8 slots.
      */
-    private static float widthDepthRatio(float flowKm2, float slope) {
+    private static float widthDepthRatio(float flowKm2, float slope, float braidedGate, float braidedWdrBoost) {
         float dischargeTerm = (float) Math.pow(Math.max(1.0e-4f, flowKm2) / WDR_FLOW_REF_KM2, WDR_FLOW_EXP);
         float slopeTerm = (float) Math.pow(Math.max(1.0e-5f, slope) / WDR_SLOPE_REF, WDR_SLOPE_EXP);
-        return Math.max(WDR_BANK_FLOOR, WDR_BASE * dischargeTerm * slopeTerm); // [wdr-v20 2026-12-08] unclamped per max - no manual limits // [v36-bank-stability 2026-12-18] superseded - the bank floor returns with physics behind it, see WDR_BANK_FLOOR
+        // [v39-braided-wdr 2026-12-23] the braided-state gate lifts the ratio before the bank floor
+        // clamps (input-side: braided-domain reaches are expected wide and shallow; the floor keeps
+        // guarding every other reach). gate 0 or boost 0 => factor exactly 1.0f => bit-identical v38.
+        float braidedFactor = 1.0f + braidedWdrBoost * braidedGate;
+        return Math.max(WDR_BANK_FLOOR, WDR_BASE * dischargeTerm * slopeTerm * braidedFactor); // [wdr-v20 2026-12-08] unclamped per max - no manual limits // [v36-bank-stability 2026-12-18] superseded - the bank floor returns with physics behind it, see WDR_BANK_FLOOR
+    }
+
+    /**
+     * [v39-braided-wdr 2026-12-23] Braided-state gate on the discriminator axis S x A^-exp vs C
+     * (BRAIDED-DESIGN.md): ratio = S x A^exp / C, smoothstep in log-ratio space from 1 (single
+     * thread) up to transition (full braided-domain WDR lift). Pure static function, no hidden
+     * state, so the parallel depth pass and the calibration logger share one gate definition.
+     * The slope arrives from the caller - the reachSlope baseline in channelDepths, the domain
+     * the Phase 0 C calibration lives in (the v38 de-meandering gate uses its own tangent-walk
+     * slope in shapeReaches because P0 does not exist at that stage: one physical discriminator,
+     * two measurement domains, each threshold calibrated in its own domain).
+     */
+    private static float braidedGate(float slope, float flowKm2, float slopeRef, float transition, float flowExp) {
+        if (slopeRef <= 0.0f) return 0.0f; // pass-off escape hatch: 0 = single-thread law everywhere
+        float ratio = slope * (float) Math.pow(Math.max(1.0f, flowKm2), flowExp) / slopeRef;
+        if (ratio >= transition) return 1.0f;
+        if (ratio <= 1.0f) return 0.0f;
+        float t = (float) (Math.log(ratio) / Math.log(transition));
+        return t * t * (3.0f - 2.0f * t);
     }
 
     /**
@@ -2154,12 +2177,25 @@ public final class FluvialRiverNetwork {
                                          int width, float pixelSizeM, float widthExaggeration) {
         float[] depth = new float[radius.length];
         float metres = Math.max(1.0f, pixelSizeM);
+        // [v39-braided-wdr 2026-12-23] braided-state config hoisted once per pass, mirroring the v38
+        // meander-gate hoist. The gate slopes read the reachSlope baseline this loop already computes
+        // (C=0.09 was calibrated in that exact domain, BRAIDED-DESIGN.md Phase 0); the exponent key
+        // is shared with the v38 gate (river.meander_gate_flow_exp) because both gates sit on the
+        // same physical discriminator axis. boost 0 or slopeRef 0 = pass off, bit-identical v38.
+        final float braidedSlopeRef = TerrainDiffusionConfig.braidedSlopeRef();
+        final float braidedTransition = TerrainDiffusionConfig.braidedTransition();
+        final float braidedWdrBoost = TerrainDiffusionConfig.braidedWdrBoost();
+        final float braidedFlowExp = TerrainDiffusionConfig.meanderGateFlowExp();
+        final boolean braidedActive = braidedSlopeRef > 0.0f && braidedWdrBoost > 0.0f;
         HydrologyParallel.forEachTask(channelCells.length, position -> {
             int idx = channelCells[position];
             float slope = reachSlope(profile, idx, downstream, dominantUpstream, visible, lake,
                     stepCap, halfBaselineM, width, pixelSizeM);
             float widthM = 2.0f * radius[idx] * metres;
-            float centreDepthM = Math.max(0.3f, widthM / widthDepthRatio(accumulation[idx], slope));
+            float gate = braidedActive
+                    ? braidedGate(slope, accumulation[idx], braidedSlopeRef, braidedTransition, braidedFlowExp)
+                    : 0.0f;
+            float centreDepthM = Math.max(0.3f, widthM / widthDepthRatio(accumulation[idx], slope, gate, braidedWdrBoost));
             if (boost[idx] > 1.0f) centreDepthM *= boost[idx]; // width lost to confinement returns as depth (kept)
             depth[idx] = centreDepthM;
         });
@@ -2183,6 +2219,13 @@ public final class FluvialRiverNetwork {
         int count = channelCells.length;
         if (count == 0) return;
         float metres = Math.max(1.0f, pixelSizeM);
+        // [v39-braided-wdr] the rows must record the ratio the depth law actually used, so the
+        // same gate inputs (reachSlope-domain slope, shared exponent) are hoisted here too.
+        final float braidedSlopeRef = TerrainDiffusionConfig.braidedSlopeRef();
+        final float braidedTransition = TerrainDiffusionConfig.braidedTransition();
+        final float braidedWdrBoost = TerrainDiffusionConfig.braidedWdrBoost();
+        final float braidedFlowExp = TerrainDiffusionConfig.meanderGateFlowExp();
+        final boolean braidedActive = braidedSlopeRef > 0.0f && braidedWdrBoost > 0.0f;
         float[] flows = new float[count];
         float[] slopes = new float[count];
         float[] ratios = new float[count];
@@ -2194,7 +2237,11 @@ public final class FluvialRiverNetwork {
             flows[position] = accumulation[idx];
             slopes[position] = reachSlope(profile, idx, downstream, dominantUpstream, visible, lake,
                     stepCap, halfBaselineM, width, pixelSizeM);
-            ratios[position] = widthDepthRatio(flows[position], slopes[position]);
+            // [v39-braided-wdr] gate included so the logged WDR matches what channelDepths used
+            float gate = braidedActive
+                    ? braidedGate(slopes[position], flows[position], braidedSlopeRef, braidedTransition, braidedFlowExp)
+                    : 0.0f;
+            ratios[position] = widthDepthRatio(flows[position], slopes[position], gate, braidedWdrBoost);
             radii[position] = radius[idx] * metres; // cells -> metres, matching channelDepths widthM
             boosts[position] = boost[idx];
             depths[position] = depth[idx];

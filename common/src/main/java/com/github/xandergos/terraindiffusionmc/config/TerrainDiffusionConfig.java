@@ -130,6 +130,19 @@ public final class TerrainDiffusionConfig {
      * discharge scaling, calibratable); 0 collapses the axis to pure slope. */
     private static final float DEFAULT_MEANDER_GATE_FLOW_EXP = 0.44f;
 
+    // [v39-braided-wdr 2026-12-23] braided-river state law: the van den Berg discriminator
+    // S = C x A^-exp (Phase 0 calibrated C in the reachSlope domain, BRAIDED-DESIGN.md) opens a
+    // WDR lift so braided-domain reaches go wide and shallow; the rest of the depth law and the
+    // v38 de-meandering gate stay untouched. The exponent is shared with the v38 gate
+    // (river.meander_gate_flow_exp): one physical discriminator axis, two gates. boost 0 or C 0
+    // = pass off, bit-identical v38.
+    /** [v39] Fallback for river.braided_slope_ref: discriminator constant C; 0 disables the pass. */
+    private static final float DEFAULT_BRAIDED_SLOPE_REF = 0.09f;
+    /** [v39] Fallback for river.braided_transition: gate smoothstep ratio bandwidth (1.5 = ~+/-50% in log space). */
+    private static final float DEFAULT_BRAIDED_TRANSITION = 1.5f;
+    /** [v39] Fallback for river.braided_wdr_boost: WDR gain at full gate (target braided-domain WDR 40+; the small steep streams that dominate the domain sit at law WDR ~18, so the gain is sized for them); 0 disables the pass. */
+    private static final float DEFAULT_BRAIDED_WDR_BOOST = 1.2f;
+
     static {
         loadDefaults();
         Path configPath = resolveConfigPath();
@@ -738,6 +751,23 @@ public final class TerrainDiffusionConfig {
     /** [v38] Accumulation exponent of the gate axis; 0 = pure slope discriminator. */
     public static float meanderGateFlowExp() {
         return readFloatInRange("river.meander_gate_flow_exp", DEFAULT_MEANDER_GATE_FLOW_EXP, 0.0f, 1.0f);
+    }
+
+    // [v39-braided-wdr] braided-state keys; the exponent is NOT duplicated - it shares
+    // river.meander_gate_flow_exp with the v38 meander gate (one discriminator axis, one key).
+    /** [v39] Braided discriminator constant C; 0 = pass off (bit-identical v38). */
+    public static float braidedSlopeRef() {
+        return readFloatInRange("river.braided_slope_ref", DEFAULT_BRAIDED_SLOPE_REF, 0.0f, 1.0f);
+    }
+
+    /** [v39] Gate smoothstep ratio bandwidth; > 1. */
+    public static float braidedTransition() {
+        return readFloatInRange("river.braided_transition", DEFAULT_BRAIDED_TRANSITION, 1.0f, 100.0f);
+    }
+
+    /** [v39] WDR gain at full braided gate; 0 = pass off (bit-identical v38). */
+    public static float braidedWdrBoost() {
+        return readFloatInRange("river.braided_wdr_boost", DEFAULT_BRAIDED_WDR_BOOST, 0.0f, 100.0f);
     }
     private static void loadDefaults() {
         boolean loadedFromResource = false;

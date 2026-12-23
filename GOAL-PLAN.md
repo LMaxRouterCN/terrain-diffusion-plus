@@ -789,3 +789,11 @@ W>173m 的河无条件被钳 ⇒ W=1000m 时 R=350m=0.35W（弯道半径小于�
 - max 拍板: C=0.09 占位(砾石床+温带气候打包假设, van den Berg 1995 换算), 辫状河态搁置至气候/地质上游层建成; K/G 注释定位=外部观感旋钮。
 - 三处落盘: properties 模板(K/G 设计定位注释 + 预留键 river.braided_slope_ref=0.09 未实装, backfill 会连注释播种) / BRAIDED-DESIGN.md Phase 0 标定结论章 / README(K/G 拨盘条目 + 辫状河待办条目)。
 - lab46-braided-stats.py 定量探针随案入库(lab45 同案先例); 施工脚本 doc-braided-closeout.py 不入库(惯例)。v38 代码已在 9139271 提交, 上文"v38 改动未 commit"行过时。
+
+## 2026-12-23 辫状河 Phase 1 结案(v39 判别门接 WDR 律)
+- max 判决链: 立项原话"辫状河还没干呢当然干辫状河"(推翻搁置); 批设计稿"行,听你的"; 0.3m 深度地板问题呈报后"不可见那就是不用验收,该咋干咋干"(=本种子差分/游戏过目豁免, 依据=构造性逐位不变: 锚河 gate=0 为 IEEE 恒等 ×1.0f; 山溪律深 0.05-0.15m 贴地板, boost 后仍贴地板)。
+- 施工两偏离(均定案): braidedWdrBoost 默认 1.2(设计稿"待施工标定", 依据=辫状域小陡溪律 WDR≈18, ×2.2≈40 达标); widthDepthRatio 纯函数化加 gate/boost 两参(弃静态 hoist 字段备选=并行深度道线程可见性风险)。
+- 落盘五文件: Config 三键+getter / FRN 四处(widthDepthRatio 纯函数, braidedGate 静态函数, channelDepths 逐格门, 校准 log 同门) / HP 六处(ALGO 39, FORMAT 14, TileKey 三浮点, 读写盘各三浮点) / properties 三键激活+双语注释 / gradle 版本 230.1.9.0→230.1.10.0。
+- 两门 slope 域: v38 门=tangent 走链(shapeReaches), 辫状门=reachSlope(channelDepths, C=0.09 标定域); 同判据两测量域, 各域标定不冲突; γ 共享 river.meander_gate_flow_exp。
+- 构建 :forge:build 8m47s 绿(裸 build 触发 fabric loom 下载, 带 loader 前缀只配 forge); 部署 TEST mods, v38 jar→.bak-v39。
+- 挂账: 遥测校准(部署后日志 grep 校准行 gate 分布校 C 绝对值, 探针 D8 坡域 vs reachSlope 域差 1.5-1.7x); Phase 2 织辫未动等 max 发令。设计稿 docs/BRAIDED-DESIGN.md 当前状态段+施工记录章已同步。

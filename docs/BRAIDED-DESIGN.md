@@ -136,8 +136,159 @@ Eaton-Church-Millar 一系把辫状定性为"本质不稳定的形态", 蜿蜒�
 湿润区产水多, 河该更宽更深), 那是把眼标几何连根拔起重新锚定, 全部标定验收
 重开——所以这是 Phase 1 之上的又一层工程, 不是改一个常数的事。
 
-### 当前状态
+## Phase 1 实装设计（终版呈批, 2026-12-23）
 
-Phase 0 完成 (探针 + 文献换算 + 锚盘标定); Phase 1/2 搁置, 等上游系统模型准备
-好再启动。预留键 river.braided_slope_ref=0.09 已写入配置模板注释 (未实装,
-改了不生效)。
+max 立项原话"辫状河还没干呢当然干辫状河", 推翻上文"Phase 1/2 搁置等上游系统"的判断
+（搁置前提是 C 无法脱离上游系统成为真参数, 但 C=0.09 占位 + WDR 状态律本身不依赖上游
+系统, 单独成立——上游系统只影响 C 的取值精度, 不影响门的接线）。
+
+### 1. 地基现状：v38 已铺完的东西
+
+v38 去河曲门（9139271, STEEP-MEANDER-FIX.md）的施工恰好是辫状门的全部前置：
+
+- 判别轴值计算：S·A^-γ（γ=flow_exp, 默认 0.44）——辫状门同一根轴, commit 原话
+  "留给未来辫状河判别器同轴 S·A^-γ 接棒";
+- 走链 slope 采集：tangent 走链 240m 端点高差÷欧氏累计步长（FRN L829-887）,
+  绕开 shape→P0→reachSlope 单向链死结——辫状门直接复用;
+- 配置键骨架：river.meander_gate_* 四键进 Config + TileKey 缓存身份的通道;
+- 缓存身份升级链路：ALGO 37→38 / FORMAT 12→13 的施工模板（HP 七落点）。
+
+Phase 1 新增量 = FRN 一处 gate 计算（v38 gate 旁）+ WDR 函数一处乘 + Config 2-3 键
++ 缓存身份 + properties 激活预留键。比 v38 小（v38 要新建走链采集, 本次全复用）。
+
+### 2. 门形态：log 比值空间 smoothstep
+
+辫状判别线 S = C·A^-γ（van den Berg 换算, Phase 0 标定 C=0.09 占位）。
+定义无量纲轴值 ratio = S·A^γ / C, ratio ≥ 1 即入辫状域。
+
+gate 形态（log 比值空间, 与 v38 门同在 log 空间但阈值结构不同）：
+
+    braidedGate = smoothstep( (log(ratio) - 0) / log(transition) )
+
+- v38 门阈值是 log 空间常数（slope_low/high 固定）;
+- 辫状门阈值随 A 变（C·A^-γ）, 所以不能照抄 v38 结构, 用 log(ratio) 对 0 的
+  偏离除以 log(transition) 带宽;
+- transition 是比值带宽（如 1.5 = 阈值 ±50% 过渡带）, 锚盘轴值跨数量级
+  （C_needed 0.027~0.15）, log 空间平滑数值稳定。
+
+0 关闭路径：boost=0 → gate 计算短路或 gate×0 → 逐位 v38 回退。C 键已在
+properties 模板注释块占位（river.braided_slope_ref=0.09）, 实装激活成真键。
+
+### 3. 范围决策 A：幅度项归 v38, Phase 1 只做 WDR boost
+
+原文 Phase 1 三件事（幅度→0 / WDR boost / 深度浅）。v38 落地后幅度项职责已被
+v38 门承担（山溪超 meander slope_high 已走直）。两扇门再相乘 ×(1-meanderGate)
+×(1-braidedGate) 是两门干一件事, 冗余且调试时效果不可分。
+
+本稿收窄：Phase 1 实装 = WDR boost 单项。深度变浅是 WDR boost 的自动后果
+（深 = W/WDR）, 不是独立施工项。幅度压制完全归 v38 门, 辫状门不碰 shapeReaches。
+
+物理后果：过渡带河（B 河陡段湿端, 判别轴恰骑线）保持 v38 幅度 × WDR boost =
+宽浅蜿蜒河, 现实过渡带存在此形态（辫状前体）。若 max 要按原文三项做, 幅度项
+一行待命（×(1-braidedGate), 接线点 v38 双频段同乘处旁）。
+
+### 4. 配置键决策 B：γ 共享 v38 键
+
+braided_flow_exp 与 meander_gate_flow_exp 语义完全相同（同一根判别轴的指数）。
+两个不同 γ = 特判来源（同一条河两扇门用不同的轴, 轴值对不上）。
+
+本稿：共享 river.meander_gate_flow_exp（改名或保留原名, 施工时定）,
+braided 不另设 γ 键。键清单：
+
+- river.braided_slope_ref（C, 默认 0.09, 激活现有预留键）
+- river.braided_transition（比值带宽, 默认 1.5, 待施工标定）
+- river.braided_wdr_boost（WDR 增益, 默认待施工标定, 目标辫状域 WDR 40+）
+- （γ 共享 meander_gate_flow_exp, 不新增）
+
+三键全进 TileKey 缓存身份（v38 四键先例）。
+
+### 5. WDR boost 乘序决策 C：律后地板前
+
+现行 WDR 律（轮 387-394 读码）：20×(A/100)^0.1×(S/0.05)^0.3, v36 套
+Math.max(8, WDR) 地板（bank stability 下限）。
+
+乘序两案：
+- 甲（本稿押）：WDR_final = max(8, WDR_law × (1 + boost·gate))——律值先乘
+  boost 再过地板。辫状域 WDR 40+ 远超地板不受钳, 地板继续兜底非辫状段。
+- 乙：WDR_final = max(8, WDR_law) × (1 + boost·gate)——地板后乘, 辫状域
+  WDR 封顶 8×(1+boost), 到 40+ 需 boost=4, 非辫状段也被 boost 拉高（gate=0
+  时无害但语义错）。
+
+物理语义：辫状判据抬高的是 WDR 期望值本身（律的输入端）, 地板是岸坡稳定
+兜底（律的输出端钳位）, boost 属于输入端 → 甲。施工时读码钉死调用处后按甲
+实施, 若调用处结构与预期不符回呈。
+
+### 6. 缓存身份与版本
+
+- ALGORITHM_VERSION 38 → 39
+- FORMAT_VERSION 13 → 14
+- TileKey 新增字段：braided_slope_ref / braided_transition / braided_wdr_boost
+  （三字段; γ 共享不新增）
+- HP 七落点施工模板照 v38（TileKey+pb+drs+校验写入路径）
+
+### 7. 部署验收协议
+
+锚盘判决下 C=0.09 的预期分布（Phase 0 标定结论）：
+
+- 锚河（投诉大河, C_needed=0.027）: gate=0, 逐位 v38 不变——五案验收河安全;
+- B 河（0.027-0.047）: gate=0, 单股不动;
+- 东南大河（0.06-0.085）: gate=0~边缘, 基本不动;
+- 山溪峡谷（0.05-0.15+, ω≈220）: 部分段 gate>0, WDR 拉高变浅——唯一可见变化。
+
+验收 = ①锚河逐位不变（盘侧 v38 vs v39 差分） ②山溪段深度变浅+宽度不变
+（WDR 不碰宽度律） ③max 游戏内过目（山溪直+宽浅= v38+Phase1 合成观感）。
+
+遥测校准挂账沿用 Phase 0 结论：探针床面 D8 坡 vs 游戏中心线 reach 坡差
+1.5-1.7x, 部署时用门遥测校绝对 C 值（校准行日志 grep braidedGate 分布）。
+
+### 8. 待钉点（施工前读码, 不猜）
+
+- widthDepthRatio 调用处确切形态（逐 reach 函数调用 vs 瓦片聚合; boost 接线
+  点与 gate 传参路径）——轮 387 读过签名 depth=max(0.3, W/WDR(A,S)),
+  施工时钉调用处;
+- braidedGate 计算点与 v38 gate 的相对位置（同函数旁 vs 独立 pass）;
+- γ 键改名与否（共享键名语义对玩家是否清晰, 受众意识: properties 面向玩家）。
+
+### 9. 风险
+
+- 深度地板 0.3m 托底: 辫状域 WDR 40+ 时大河深=0.3m 贴地板, ×G15=0.9 显示格
+  （非大河, 山溪 W 小, W/40 更小）→ 辫状纹理主要靠 K30 宽度放大体现, 深度
+  浅是物理特征不是 bug; 部署后观感由 max 裁决;
+- boost 与 v36 地板交互已证无冲突（§5 甲案）;
+- 湖链无交互已证（WDR boost 只碰 dc 律, 湖深链 G-free, 轮 397/402）;
+- 遥测绝对值差 1.5-1.7x 挂账, 部署时校。
+
+### 10. 施工顺序
+
+本稿批 → 待钉三处读码 → FRN+Config+HP 施工 → compileJava → 部署 TEST
+→ 盘侧差分验收（锚河逐位不变） → max 游戏过目 → commit。
+
+当前状态
+Phase 1 完成 (v39, 2026-12-23 施工): 判别门已接入 WDR 深度律。Config 三键
+激活 (braided_slope_ref=0.09 / braided_transition=1.5 / braided_wdr_boost=1.2,
+γ 共享 river.meander_gate_flow_exp), 缓存身份 ALGO 38→39 / FORMAT 13→14,
+版本 230.1.10.0, 构建绿, 已部署 TEST 实例。构造性逐位不变: 锚河 gate=0 为
+IEEE 恒等 (×1.0f); 山溪律深 0.05-0.15m 多贴 0.3m 地板, boost 后仍贴地板 →
+max 判决 "不可见那就是不用验收, 该咋干咋干", 本种子差分/游戏过目豁免。
+逃生门: braided_wdr_boost=0 或 braided_slope_ref=0 = 逐位 v38。Phase 2 (织辫:
+多股分流/心滩) 未动, 等 max 发令。遥测校准挂账: 部署后游戏日志 grep 校准行
+gate 分布, 校 C 绝对值 (探针 D8 坡域 vs reachSlope 域差 1.5-1.7x)。
+Phase 1 施工记录 (v39, 2026-12-23)
+max 判词链: 立项 "辫状河还没干呢当然干辫状河" (推翻 Phase 1/2 搁置判断,
+依据=门+WDR 状态律不依赖上游系统, 上游只影响 C 的取值精度); 批设计稿
+"行,听你的"; 0.3m 地板问题呈报后 "不可见那就是不用验收,该咋干咋干"。
+施工偏离设计稿两处 (均已呈报定案):
+braidedWdrBoost 默认 1.2 (设计稿标 "待施工标定", 定案依据=辫状域主导
+的小陡溪律 WDR≈18, 18×2.2≈40 达标);
+widthDepthRatio 纯函数化 (签名加 braidedGate+braidedWdrBoost 两参,
+弃设计稿 "静态 hoist 字段" 备选=HydrologyParallel 并行深度道的线程
+可见性风险)。
+落盘五文件: Config 三键常量+getter; FRN 四处 (widthDepthRatio 纯函数 /
+braidedGate 静态函数 / channelDepths 逐格门 / 校准 log 同门一致性);
+HP 六处 (ALGO 39 / FORMAT 14 / TileKey 三浮点 / 读写盘各三浮点);
+properties 三键激活 (预留块注释改实装说明, 双语); gradle 版本号。
+两门 slope 域定案: v38 门=tangent 走链 (shapeReaches 阶段 P0 未存),
+辫状门=reachSlope (channelDepths 阶段, C=0.09 标定域); 同一物理判据两个
+测量域, 各域标定不冲突。
+构建: :forge:build 8m47s 绿 (裸 build 触发 fabric loom 下载, 带 loader
+前缀只配 forge); 部署 TEST mods, v38 jar 转 .bak-v39。
