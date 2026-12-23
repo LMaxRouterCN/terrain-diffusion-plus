@@ -292,3 +292,86 @@ properties 三键激活 (预留块注释改实装说明, 双语); gradle 版本�
 测量域, 各域标定不冲突。
 构建: :forge:build 8m47s 绿 (裸 build 触发 fabric loom 下载, 带 loader
 前缀只配 forge); 部署 TEST mods, v38 jar 转 .bak-v39。
+
+
+## Phase 2 — 多股织辫·实现细节终版 (v40 施工稿, 2026-12-24, 同日几何修正 + 动态股数判决)
+
+> 上方 L57-61 骨架保留为历史; 本节为终版, Java 冻结纪律: 施工以本节为准.
+> 修正记录 1: 首版遏制律 A_max = r(1−N^-0.4) 把股带锁进主章足迹, 复查发现与可见辫形互斥 — 诚实股宽 (母×(1/N)^0.4 ≈ 0.64r, N=3) 在足迹 (±r) 内的最大分离 (~0.53r) 永远小于 2·R_t (~1.29r), 股永重叠 → 心滩永不干露, 织辫退化成宽浅带. 修正: 谷底预算遏制, 股带可越过主章足迹到 2-3× 河宽.
+> 修正记录 2 (max 判决 2026-12-24, 原话: "所以说他应该由条件决定而不是填多少就是多少"): 股数由容纳量条件实时导出, 定数否决. 连续 N + 逐股 smoothstep 淡入取代整数股数; braided_threads 语义改为上限.
+
+### 架构判决: 盖层织辫 (stamp-layer weaving)
+
+管线 (v39 现状): shapeReaches → channelDepths [辫状门在此] → P1 水位 → 三通核 → v34 样条 → 支流整形 → 逐河格 rasterizeChannelSegment → stampChannelPoint.
+
+织辫插入点 = rasterizeChannelSegment 的 Hermite 采样循环: 每采样点调 stampChannelPoint N 次 (主章 + 活跃侧股), 各带垂直偏移与份额缩放的 radius/depth. stampChannelPoint 签名零改动; 新持久场 (门值 / 左预算 / 右预算) 经 forEachTask 闭包穿参, 照 channelRadius 的 belt-and-suspenders 先例.
+
+两平滑器 (三通核 / v34 样条) 零改动: 它们见的仍是单中心线 (样条之后才织辫), 汇流锚点照常钉主线. 股"汇合点"只存在于盖章足迹交叠 — max-merge 单调性 (FRN L1904-08: profile/load/valley 只增) 天然吸收, 零新合并逻辑. 设计骨架的几何层方案否决 (N 倍平滑 + 锚点误判风险, 扇形案五代战史主战场).
+
+### 股模型 (动态股数, 流量守恒的等比缩影)
+
+- 容纳量公式: N = clamp(1 + g·(B/W − 1) / s, 1, braided_threads).
+  B = braidLeftPx + braidRightPx (谷底预算和, K 缩放格 px); W = 2 × displayRadius (显示河宽, 同域) → B/W 无量纲, K 在分子分母约分, 放大镜下 N 不变; s ≈ 1.5 内部常数 (一股约占 1.5W 带位, 对应真实辫带 ~65% 湿地率; 不提键, 避免键爆炸).
+  边界行为: B/W ≤ 1 (窄峡, 谷底刚容河或更紧) → N = 1 单股, 与预算钳位移双保险同判; B/W = 4 → N = 3; B/W = 7 → N = 5 (cap=3 时钳 3, 宽谷尾要 5+ 股调 braided_threads).
+- 侧股份额: f_k = (g/N) · smoothstep(clamp01(N − k)), k = 1..braided_threads−1; 主股 f_0 = 1 − Σ f_k.
+  f_k 沿 N 连续淡入淡出 (N 过 k 那道坎时 smoothstep 抹平), 无整数跳变. floor(N) 取整版否决: 谷宽微变 → 股数闪烁, 扇形案病灶类.
+  主股下界: Σ f_k ≤ g·(cap−1)/N ≤ (cap−1)/N, cap=3 时 f_0 ≥ 1/3 > 0 — 主股不灭, 中心线连续.
+- 相位槽固定 k/braided_threads: 股淡入淡出不重排其他股相位, 跨 tile 确定性 (cap 来自配置, 恒定).
+- 逐采样点 N 平滑性: N 依赖 B (预算场 smoothAlongReach×4) / g (log-smoothstep 门) / W (宽度律 + 样条) 三个全连续场 → N 沿采样链连续.
+- 跳过判据: 股半径 = 母 × f^0.4 < MIN_CHANNEL_RADIUS_M 地板 → 该股跳过 (radiusPixels 地板同源, f=0 → 半径 0 必跳).
+- 缩放幂: 宽度律 W ∝ Q^0.4 且 D = W/WDR → 股 = 母截面的等比缩影: 股半径 = 母 × f^0.4, 股深度 = 母 × f^0.4 (W/D 保持; 辫状域 WDR boost 由 v39 已抬, 股继承).
+- 湿面积检查: 活跃股合计湿面积 ≈ Σf^0.4 · 母面积, N=3 满份额时 ~1.25× — 同流量下流速 ~0.8×, 砾石床摩阻上升, 物理方向正确.
+- 股的 flow 参数传母流量: stampChannelPoint 内 flow 只喂 normalizedLoad (遮罩/群系通道), 几何全在 radius/depth 参数 → 遮罩/群系层零扰动, Phase 2 纯几何手术.
+- 逃生门 (构造性逐位回退): g = 0 → N = 1; f_k = 0 × smoothstep = +0.0f; f_0 = 1 − Σ(+0.0f) = 1.0f IEEE 逐位; 股半径 ×pow(1.0f, 0.4) = ×1.0f 恒等; Δ = g × … = ×0.0f → 主章位置 = 中心 + perp×0.0f 恒等; 全程无分支差异. N ≤ 1 或 cap ≤ 1 → 织辫支路整体不进.
+
+### 股几何与谷底预算
+
+- 位移 (全股参与编织, 无特权主股): Δ_k = g · s · sin(2π(φ + k/cap)), k = 0..cap−1; φ = smoothValueNoise(辫专用种子, i0 + 采样行, j0 + 采样列, λ_px) — v31 岸调制同款世界坐标采样, 跨窗确定.
+- 逐侧钳位: s = clamp(min(振幅需求, 该侧预算 − R_t), ≥0); Δ>0 用右预算, Δ<0 用左预算; R_t = 该股显示半径. 股缘 (|Δ|+R_t) 恰好贴预算界.
+- 振幅需求 = river.braided_thread_amplitude_widths × W显示; λ_px = river.braided_thread_wavelength_widths × W显示 (W显示 = 2 × radius × K, 格 px, 与 v28 蜿蜒波长同约定); λ_px < river.meander_min_wavelength_px → 振幅归零 (网格不可解像, 小河诚实降级).
+- 谷底预算 (shapeReaches 算好持久化, 仅门 > 0 格计算 — 域稀有, 成本可忽略; 单位与 v28/v29 蜿蜒偏移场同约定, K 缩放格 px):
+  rawLeft/Right = min(river.braided_belt_fraction × floorPx × K, scanValleySide(±perp, MEANDER_CLIMB_M × K 的爬升界)) − |该格实际蜿蜒偏移|;
+  再 smoothAlongReach 4 遍去毛刺 → braidLeftPx / braidRightPx.
+  预算共享语义 (v32 第二频带先例): 去蜿蜒门与辫状门共轴, 辫状域方向上蜿蜒被压 → 预算富余; 过渡带按实扣 |蜿蜒偏移|, 两门阈值是否精确对齐都不影响正确性.
+- 涌现行为 (零特判): 宽砾石谷 (floorPx ≳ 5r) → B/W 大 → N 高 + 相邻股分离 > 2·R_t → 干心滩露头; 窄峡 (floorPx ≲ 2.8r) → B/W ≤ 1 → N = 1 且预算钳死位移 → 单股贴中线 — 基岩峡不容辫, 物理上真.
+- K 自洽: 预算/振幅/波长/股半径全部在同一 K 缩放格 px 约定下, B/W 无量纲 → 放大镜下辫形比例与 N 都不变 (骨架风险 3 "K30 打架" 关闭).
+- 切线/岸调制: 股共享母切线; v31 岸噪声按各股章心独立采样 (涌现).
+
+### 心滩 (构造性论证)
+
+章只增不减 → 无章格 = 谷底原面; 股沟被章刻蚀低于水面 depth → 心滩 = 股间无章格自动高出沟底. 链格本身可以是滩 (股摆开时中心线无章). 零心滩专用逻辑.
+
+### 预拷门控 (FRN L744-746)
+
+门 > 0 的河格跳过 channelRadius/channelDepth 预拷, 让盖章 max-merge 写股值; 否则 D8 链线格保留母深度, 织辫后旧中心线位置留深槽. 门 = 0 格照旧预拷 (逐位不变). 滩格无人盖章 → channelDepth 保持 0 → 刻蚀器跳过 → 干滩 (消费语义已闭环: profile=0 → 刻蚀 0 且不挂水, 见验证计划).
+
+### 配置 + 缓存身份
+
+- 新键: river.braided_threads (int, 默认 3 = 上限, 0/1 = 关, 上限 8; 物理容纳量在域内通常 ≤3, 宽谷尾要 5+ 股才需上调), river.braided_thread_amplitude_widths (float, 默认 1.0), river.braided_thread_wavelength_widths (float, 默认 6.0), river.braided_belt_fraction (float, 默认 0.42). 落盘 common/src/main/resources/terrain-diffusion-mc.properties (v39 键同文件, 双语注释惯例).
+- 复用 v39 的 C / transition / boost / γ — 股只在门 > 0 处活动, 判别域不变.
+- HydrologyProvider: ALGORITHM_VERSION 39→40, DISK_FORMAT_VERSION 14→15 (identity 块 +1 int +3 float), TileKey 四新字段 + 读写盘对应扩, 版本 230.1.10.0 → 230.1.11.0 (仅 versions/1.20.1/gradle.properties; 1.21.x 树 2.3.0 不动).
+
+### 性能
+
+章调用按 cap 顶格循环, 实际写入按活跃股 (份额地板跳过) — 窄谷只有 1-2 股活动, cap 调高不增加窄谷成本. 满份额股足迹合计 ≈ N^0.2 × 单章 (~1.25×, N=3, 谷影响带同扩); 辫状域 = 陡山溪 (稀有) → 全局影响微小. 既有条带锁吸收纯增量; max-merge 交换律保线程调度确定性. shapeReaches 增量 = 门 > 0 格两次 scanValleySide + 两场 smoothAlongReach.
+
+### 施工警示
+
+- 位移方向与左右预算的正负映射需施工时对齐: shapeReaches 的 perp = (−tC, tR), stamp 侧判 n = (tR, −tC) — 两处法向约定相反, 接反 = 非对称谷钳错侧 (游戏过目可见).
+- g=0 恒等必须走乘法 (×1.0f / +perp×0.0f / f_k = 0×smoothstep), 任何 if(g>0) 分支放在恒等路径之外.
+- N 每采样点现算, 依赖预算/门/宽三场连续性 — 三场平滑已在前置 pass 保证, 织辫循环内禁止对 N 取整或钳到离散档 (跳变源).
+- 钳位下限 0: 预算 < R_t 时该侧振幅归零 (股退回中线的宽浅带).
+
+### 验证计划
+
+构建绿 → TEST 实例换 jar → max 短飞门 > 0 域 (山溪峡谷 + 宽砾石谷两档, C 域 0.05-0.15) 过目: 看 N 沿谷宽变化 / 股分离 / 干心滩 / 窄峡退化四档. 盘差分: 非辫状 tile 逐位 v39 (g=0 构造性). 开放验证点已闭环 (2026-12-24 侦察): 刻蚀器 depthBlocks = centreDepth × G × profile^0.7 - 滩格 profile=0 → 0 → 不刻蚀; 湿遮罩/水位平滑同以 profile 门控 → 滩格不挂水 (干滩成立). 股深被刻蚀器 0.3m 地板 (DetailedRiverCarver L85) 托住, 股沟与母等深分离无碍.
+
+### 评级
+
+中等 / 麻烦点干. 改动面 = v39 同款四件套 (FRN / Config / HP / properties) + 版本号; 新增三持久场 + 预算扫描 + 动态 N 公式, 无新子系统.
+
+### max 决策点
+
+1. [已拍 2026-12-24] 股数由条件决定 (max 原话: "所以说他应该由条件决定而不是填多少就是多少") → 动态 N 进稿, braided_threads 变上限语义.
+2. braided_belt_fraction 独立新键 (默认 0.42) 还是复用 meander_valley_fraction? 押独立键 — 显式优于隐式耦合.
+3. 拍板后按本节施工, 施工中若发现与本节冲突的代码事实, 停下来改稿再动.
