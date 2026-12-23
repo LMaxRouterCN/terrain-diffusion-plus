@@ -1484,12 +1484,8 @@ public final class FluvialRiverNetwork {
         // Sway: a fraction of the thread pitch, phase-flipped between same-side neighbours -
         // converging threads drown the bar into a deep channel, diverging threads widen it
         // (the braid converge/diverge dynamics emerge, no special case). Clamped to the side
-        // budget so a thread never crosses the valley wall. The main thread sways with weight
-        // smoothstep(N-1): N = 1 anchors it to the centreline (constructive v39 identity).
+        // budget so a thread never crosses the valley wall.
         float sway = swayOn ? swayFraction : 0.0f;
-        float mainSway = sway * smoothstep(clamp01(nThreads - 1.0f)) * (mainRadiusPx + BRAIDED_BAR_MIN_PX);
-        mainSway = Math.min(mainSway, Math.max(0.0f, Math.min(leftPx, rightPx) - mainRadiusPx - BRAIDED_BAR_MIN_PX));
-        float mainDelta = mainSway * (float) Math.sin(2.0 * Math.PI * phase);
         // Pass 2: stamp the side threads, slots laid from the centreline outward (odd k right,
         // even k left): slot centre = previous outer edge + bar + R_k.
         float outerRight = mainRadiusPx;
@@ -1520,6 +1516,22 @@ public final class FluvialRiverNetwork {
                     profile, load, waterSurface, valley, depthBoost, channelRadius, channelDepth, riverSurfaceMin, height, width, locks,
                     seed, i0, j0, tangentRow, tangentCol, curvatureCross, banks);
         }
+        // [v41-sway-guard 2026-12-24, max ruled plan A] Main-thread sway weight smoothstep(N-1),
+        // gated by the braid actually existing: the radius floor in the loop above may skip
+        // every side thread (low resolution / small mother section - the equation wants
+        // N > 1, the stamp pass draws a lone main thread), and a lone main thread swaying
+        // beside an absent braid breaks the v39 identity (v39 rivers never sway). The gate
+        // reads the active set of the skip test above (sideIndex counters only advance for
+        // stamped threads) - one definition of "a braid exists". Sway is thread interaction:
+        // no side thread, no interaction, no sway. The g -> 0 identity path zeroes BOTH terms
+        // (N = 1 and zero active sides), the constructive identity is unchanged. The block
+        // sits after the loop because the active count only exists there; the loop touches
+        // none of its inputs, so the normal-path value equals the pre-loop form bit for bit.
+        float mainSway = sway * smoothstep(clamp01(nThreads - 1.0f))
+                * (sideIndexRight + sideIndexLeft > 0 ? 1.0f : 0.0f)
+                * (mainRadiusPx + BRAIDED_BAR_MIN_PX);
+        mainSway = Math.min(mainSway, Math.max(0.0f, Math.min(leftPx, rightPx) - mainRadiusPx - BRAIDED_BAR_MIN_PX));
+        float mainDelta = mainSway * (float) Math.sin(2.0 * Math.PI * phase);
         // Main thread: slot 0 on the centreline. With every side share skipped pow(1, 0.4) = 1
         // exactly and the sway weight is 0 - this is the mother section at the sample, byte for byte.
         stampChannelPoint(rr + mainDelta * perpRow, cc + mainDelta * perpCol, level, flow,
