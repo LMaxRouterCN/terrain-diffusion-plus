@@ -1,6 +1,6 @@
 [投诉锚,勿删] 2026-12-15 max原话: "测试环境种子1126494689799406009, 坐标 /execute in minecraft:overworld run tp @s 3787.08 101.72 -1612.13 -4144.16 68.40 这条大河, 河岸不是直线也不是曲线, 整条河像30度的扇形左右左右拼起来的, 河岸是一段一段括号, 找到这个原因然后修了他"。验收锚: 症状消失+max过目。(五案2026-12-22已全过目结案, 锚保留作验收基准)
-[归档] 2026-12-23前全部案卷(扇形/隔板/石柱/浅坎/坑/审计/v36/v37/v38/辫状Phase0)已归档 .agent/note-archive-2026-12-23.md; 关键提交: v36/v37/78fc969(Phase0文档)/9139271(v38)。
-[辫状河 Phase 1 已施工(v39, 2026-12-23)]
-max 判决: a照施工; "不可见那就是不用验收,该咋干咋干"=本种子差分/游戏过目豁免。构造性论证: 锚河gate=0为IEEE恒等(×1.0f)逐位不变; 山溪律深0.05-0.15m多贴0.3m地板, boost后仍贴地板, 唯一可动格=门>0且未boost律深>0.3m的宽山溪心线(W>5.4m), ×G后亚半显示格。
-已落地: Config三键(C=0.09/transition=1.5/boost=1.2, γ共享meander_gate_flow_exp); FRN widthDepthRatio纯函数化+braidedGate纯静态函数, channelDepths与校准log同门; HP ALGO39/FORMAT14/TileKey三浮点+读写盘; properties激活; 版本230.1.10.0。构建绿8m47s, TEST mods已换v39(v38→.bak-v39)。逃生门: boost=0或C=0=逐位v38。
-挂账: ①遥测校准(游戏日志grep校准行gate分布, 校C绝对值; 探针D8坡域vs reachSlope域差1.5-1.7x) ②Phase 2织辫(视觉本体: 多股分流/心滩/辫编)未动, 等max发令 ③README.md工作区max手改(删DH待办两行)未随v39提交, 留max自理 ④tools/根未跟踪施工脚本~20个, 建议max定夺ignore/清理。
+[归档] 2026-12-23前全部案卷已归档 .agent/note-archive-2026-12-23.md; 关键提交: v36/v37/78fc969(Phase0文档)/9139271(v38)。
+[辫状河 Phase 1 已施工(v39, 2026-12-23)] 四件套FRN+Config+HP+properties, ALGO39/FORMAT14, 版本230.1.10.0, 构建绿8m47s, TEST已换v39; 逃生门boost=0或C=0逐位v38。
+[Phase 2 v40 已施工(54aba1a+09be72c)未过目即判算法缺陷] max 2026-12-24 原话: "一个正常的系统要靠上限才能正常运行吗,这是算法有问题,上限和下限的意义是超出这个范围会出错" + "干吧,braided_threads给大"。
+[Phase 2.5 容量方程重构·施工中(2026-12-24)] N不再用经验式+钳位,改由约束方程解出: 股宽和+滩宽和=谷底预算B,二分解N,天然有界; 主股基线恒在中心线,侧股左右交替向外铺槽,振荡幅度=槽距分数×g; braided_threads降级为保险丝,默认给大; 滩最小宽b=1方块内部常数(待读码后定); ALGO40→41,FORMAT15不动,版本230.1.12.0。稿待补: BRAIDED-DESIGN.md 新增Phase 2.5节。
+挂账: README max手改自理 / tools根~24脚本待定夺。

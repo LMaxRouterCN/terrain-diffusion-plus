@@ -105,9 +105,10 @@ public final class FluvialRiverNetwork {
     private static final float VALLEY_INFLUENCE_RADII = 2.5f;
     private static final float EPS = 1e-5f;
     private static final float CHANNEL_SAMPLE_STEP_PX = 0.20f;
-    /** [v40-braided-weave 2026-12-24] One thread band of the valley floor, in display widths:
-     *  the derived thread count is 1 + g*(B/W - 1)/this. */
-    private static final float BRAIDED_THREAD_SPACING_WIDTHS = 1.5f;
+    /** [v41-braid-capacity 2026-12-24] Minimum dry bar between two active threads, display px:
+     *  the defining braid constraint (threads separated by exposed bars) that the v40 thread
+     *  count law lacked entirely. Internal constant, not a key (key-explosion guard). */
+    private static final float BRAIDED_BAR_MIN_PX = 1.0f;
     /** [v40-braided-weave] Share exponent: thread radius and depth scale as mother * share^0.4
      *  (flow-preserving miniature, width/depth holds). */
     private static final float BRAIDED_THREAD_SHARE_EXP = 0.4f;
@@ -738,7 +739,7 @@ public final class FluvialRiverNetwork {
                     visible, shape, valleyReference, TerrainDiffusionConfig.braidedBeltFractionMin(),
                     height, width, pixelSizeM, widthExaggeration);
             braided = new BraidedField(braidedGateField, braidBudgets[0], braidBudgets[1], braidedThreads,
-                    TerrainDiffusionConfig.braidedThreadAmplitudeWidths(),
+                    TerrainDiffusionConfig.braidedThreadSwayFraction(),
                     TerrainDiffusionConfig.braidedThreadWavelengthWidths(),
                     TerrainDiffusionConfig.meanderMinWavelengthPx());
         } else {
@@ -1305,9 +1306,11 @@ public final class FluvialRiverNetwork {
 
     /** [v40-braided-weave 2026-12-24] Weave fields + config threaded to the stamping loop as one
      *  parameter (the BankAsymmetry pattern). The fields are derived per analysis window, not
-     *  cache identity; the four config keys ride TileKey instead. */
+     *  cache identity; the four config keys ride TileKey instead. [v41] amplitudeWidths becomes
+     *  swayFraction (sway as a fraction of the thread pitch) - slot geometry replaces the v40
+     *  sine phase slots (their values pile at the belt edges, arcsine-distributed). */
     private record BraidedField(float[] gate, float[] leftPx, float[] rightPx, int threads,
-                                float amplitudeWidths, float wavelengthWidths, int minWavelengthPx) {}
+                                float swayFraction, float wavelengthWidths, int minWavelengthPx) {}
 
     /**
      * [v40-braided-weave 2026-12-24] Pass 1: the valley-bottom budget each side of the meandered
@@ -1422,42 +1425,103 @@ public final class FluvialRiverNetwork {
         float leftPx = down >= 0 ? lerp(braided.leftPx()[idx], braided.leftPx()[down], t) : braided.leftPx()[idx];
         float rightPx = down >= 0 ? lerp(braided.rightPx()[idx], braided.rightPx()[down], t) : braided.rightPx()[idx];
         float displayRadius = sectionRadius * widthExaggeration;
-        int cap = braided.threads();
-        // Derived thread count from valley capacity (B/W is dimensionless, K cancels).
-        float nThreads = 1.0f + g * ((leftPx + rightPx) / (2.0f * displayRadius) - 1.0f) / BRAIDED_THREAD_SPACING_WIDTHS;
-        nThreads = Math.max(1.0f, Math.min((float) cap, nThreads));
+        int fuse = braided.threads();
+        // [v41-braid-capacity] The thread count is the SOLUTION of the capacity equation
+        // (BRAIDED-DESIGN.md Phase 2.5), not a clamped estimate: demand = W + g*(B - W)
+        // (energy-weighted: g -> 0 collapses demand to W, so N -> 1 continuously), and
+        // braidLoad(N) = W*[f0^0.4 + sum fk^0.4] + bar*sum fade_k grows strictly with N,
+        // so the root is unique and bisected below. braided_threads is a fault fuse only: a
+        // valley demanding more than the fuse under-fills at N = fuse (bars run wider than the
+        // minimum) - normal terrain never reaches it. (v40: N = clamp(1 + g*(B/W-1)/1.5, 1,
+        // cap), an unbounded estimate kept decent by its clamp - the clamp was covering for the
+        // formula. max's ruling: limits exist to catch out-of-range faults, never to hold up
+        // normal operation.)
+        float widthPx = 2.0f * displayRadius;
+        float budgetPx = leftPx + rightPx;
+        float demandPx = widthPx + g * (budgetPx - widthPx);
+        float nThreads = braidDemand(demandPx, widthPx, g, fuse);
         // Weave phase: the world-keyed lattice sampled at the moving sample position, normalized
         // to [0, 1) so one noise period is one weave cycle. Below the resolvability floor the
-        // amplitude demand is zero - small streams stay one honest thread.
+        // sway is zero - small streams keep straight slot threads (or one honest thread).
         float lambdaPx = braided.wavelengthWidths() * 2.0f * displayRadius;
-        float amplitudeRaw = lambdaPx >= braided.minWavelengthPx()
-                ? braided.amplitudeWidths() * 2.0f * displayRadius : 0.0f;
-        float phase = 0.5f * smoothValueNoise(BRAIDED_WEAVE_SEED, i0 + rr, j0 + cc, lambdaPx) + 0.5f;
+        float swayFraction = braided.swayFraction();
+        boolean swayOn = swayFraction > 0.0f && lambdaPx >= braided.minWavelengthPx();
+        float phase = swayOn ? 0.5f * smoothValueNoise(BRAIDED_WEAVE_SEED, i0 + rr, j0 + cc, lambdaPx) + 0.5f : 0.5f;
         // The weave normal: the same perp the budget pass scanned with (+perp = right budget).
         float perpRow = -tangentCol;
         float perpCol = tangentRow;
         float minThreadRadiusPx = MIN_CHANNEL_RADIUS_M / Math.max(1.0f, pixelSizeM);
-        float mainShare = 1.0f;
-        for (int k = 1; k < cap; k++) {
-            // Side share k fades in as N crosses k; an unresolvably thin thread is skipped and
-            // its share returns to the main thread (the water stays in the drawn channel).
-            float share = (g / nThreads) * smoothstep(clamp01(nThreads - k));
-            if (share <= 0.0f) continue;
+        int kMax = (int) Math.ceil(nThreads);
+        // Pass 1 (one sweep, zero allocation - this runs per stamped sample): per-side share
+        // sums over the resolvable threads. An unresolvably thin thread is skipped and its
+        // share returns to the main thread (the water stays in the drawn channel) - the same
+        // radius floor the stamp pass applies, so both passes agree on the active set.
+        float sumShare = 0.0f;
+        float scaleRight = 0.0f;
+        float scaleLeft = 0.0f;
+        float fadeRight = 0.0f;
+        float fadeLeft = 0.0f;
+        for (int k = 1; k < kMax; k++) {
+            float fade = smoothstep(clamp01(nThreads - k));
+            if (fade <= 0.0f) break;
+            float share = (g / nThreads) * fade;
             float scale = (float) Math.pow(share, BRAIDED_THREAD_SHARE_EXP);
             if (sectionRadius * scale < minThreadRadiusPx) continue;
-            mainShare -= share;
-            float delta = threadOffset(phase, k, cap, g, sectionRadius * scale * widthExaggeration,
-                    amplitudeRaw, leftPx, rightPx);
+            sumShare += share;
+            if ((k & 1) == 1) { scaleRight += scale; fadeRight += fade; }
+            else { scaleLeft += scale; fadeLeft += fade; }
+        }
+        float mainScale = (float) Math.pow(Math.max(0.0f, 1.0f - sumShare), BRAIDED_THREAD_SHARE_EXP);
+        float mainRadiusPx = sectionRadius * mainScale * widthExaggeration;
+        // The slot layout spends exactly braidLoad(N) across both sides (2R_k = widthPx*scale_k),
+        // so a side fits its budget whenever the budgets split like the threads do. An
+        // asymmetric valley squeezes its long side: c = min(1, budget/D), the whole side scales
+        // in - wall-side threads merge into bands, the valley-wall squeeze made visible.
+        float demandRight = mainRadiusPx + widthPx * scaleRight + BRAIDED_BAR_MIN_PX * fadeRight;
+        float demandLeft = mainRadiusPx + widthPx * scaleLeft + BRAIDED_BAR_MIN_PX * fadeLeft;
+        float squeezeRight = Math.min(1.0f, rightPx / Math.max(demandRight, EPS));
+        float squeezeLeft = Math.min(1.0f, leftPx / Math.max(demandLeft, EPS));
+        // Sway: a fraction of the thread pitch, phase-flipped between same-side neighbours -
+        // converging threads drown the bar into a deep channel, diverging threads widen it
+        // (the braid converge/diverge dynamics emerge, no special case). Clamped to the side
+        // budget so a thread never crosses the valley wall. The main thread sways with weight
+        // smoothstep(N-1): N = 1 anchors it to the centreline (constructive v39 identity).
+        float sway = swayOn ? swayFraction : 0.0f;
+        float mainSway = sway * smoothstep(clamp01(nThreads - 1.0f)) * (mainRadiusPx + BRAIDED_BAR_MIN_PX);
+        mainSway = Math.min(mainSway, Math.max(0.0f, Math.min(leftPx, rightPx) - mainRadiusPx - BRAIDED_BAR_MIN_PX));
+        float mainDelta = mainSway * (float) Math.sin(2.0 * Math.PI * phase);
+        // Pass 2: stamp the side threads, slots laid from the centreline outward (odd k right,
+        // even k left): slot centre = previous outer edge + bar + R_k.
+        float outerRight = mainRadiusPx;
+        float outerLeft = mainRadiusPx;
+        int sideIndexRight = 0;
+        int sideIndexLeft = 0;
+        for (int k = 1; k < kMax; k++) {
+            float fade = smoothstep(clamp01(nThreads - k));
+            if (fade <= 0.0f) break;
+            float share = (g / nThreads) * fade;
+            float scale = (float) Math.pow(share, BRAIDED_THREAD_SHARE_EXP);
+            if (sectionRadius * scale < minThreadRadiusPx) continue;
+            float threadRadiusPx = sectionRadius * scale * widthExaggeration;
+            boolean right = (k & 1) == 1;
+            float squeeze = right ? squeezeRight : squeezeLeft;
+            float budget = right ? rightPx : leftPx;
+            float slot = (right ? outerRight : outerLeft) + BRAIDED_BAR_MIN_PX + threadRadiusPx;
+            if (right) outerRight = slot + threadRadiusPx;
+            else outerLeft = slot + threadRadiusPx;
+            int sideIndex = right ? sideIndexRight++ : sideIndexLeft++;
+            // Sway demand: a fraction of this thread's pitch (2R + bar), never past the budget.
+            float threadSway = Math.min(sway * (2.0f * threadRadiusPx + BRAIDED_BAR_MIN_PX),
+                    Math.max(0.0f, budget - squeeze * slot - threadRadiusPx));
+            float theta = (float) (2.0 * Math.PI * phase + Math.PI * (sideIndex & 1)); // [v41] explicit float cast: Math.PI is double, no implicit narrowing
+            float delta = squeeze * slot + threadSway * (float) Math.sin(theta);
             stampChannelPoint(rr + delta * perpRow, cc + delta * perpCol, level, flow,
                     sectionRadius * scale, sectionBoost, sectionDepth * scale, widthExaggeration,
                     profile, load, waterSurface, valley, depthBoost, channelRadius, channelDepth, riverSurfaceMin, height, width, locks,
                     seed, i0, j0, tangentRow, tangentCol, curvatureCross, banks);
         }
-        // Main thread: phase slot 0, the residual share (>= 1/cap, never zero). With every side
-        // share skipped, pow(1, 0.4) = 1 exactly and this is the mother section at the sample.
-        float mainScale = (float) Math.pow(mainShare, BRAIDED_THREAD_SHARE_EXP);
-        float mainDelta = threadOffset(phase, 0, cap, g, sectionRadius * mainScale * widthExaggeration,
-                amplitudeRaw, leftPx, rightPx);
+        // Main thread: slot 0 on the centreline. With every side share skipped pow(1, 0.4) = 1
+        // exactly and the sway weight is 0 - this is the mother section at the sample, byte for byte.
         stampChannelPoint(rr + mainDelta * perpRow, cc + mainDelta * perpCol, level, flow,
                 sectionRadius * mainScale, sectionBoost, sectionDepth * mainScale, widthExaggeration,
                 profile, load, waterSurface, valley, depthBoost, channelRadius, channelDepth, riverSurfaceMin, height, width, locks,
@@ -1465,18 +1529,44 @@ public final class FluvialRiverNetwork {
     }
 
     /**
-     * [v40-braided-weave] Thread k clamped displacement along the weave normal (display px):
-     * the demand is the sine at phase slot k/cap, the allowance is min(amplitude demand,
-     * side budget - thread display radius) floored at zero, so the thread outer edge rides the
-     * budget boundary. A sine on the right half-cycle draws from the right budget, left from the
-     * left; a budget below the thread radius pins the thread to the centre.
+     * [v41-braid-capacity] Solve the thread count N from the valley capacity: the unique root of
+     * braidLoad(N) = demand (braidLoad grows strictly with N). N = 1 when the demand fits the
+     * mother width (g -> 0 collapses continuously); N = fuse when even the fuse under-fills
+     * (braided_threads as a fault fuse - normal terrain never reaches it). 14 bisection steps
+     * resolve N to fuse/2^14, far below what the smoothstep fade-ins can feel.
      */
-    private static float threadOffset(float phase, int k, int cap, float g, float threadRadiusDisplay,
-            float amplitudeRaw, float leftPx, float rightPx) {
-        float sine = (float) Math.sin(2.0 * Math.PI * (phase + k / (float) cap));
-        float budget = sine >= 0.0f ? rightPx : leftPx;
-        float allowed = Math.min(amplitudeRaw, budget - threadRadiusDisplay);
-        return g * sine * Math.max(0.0f, allowed);
+    private static float braidDemand(float demandPx, float widthPx, float g, int fuse) {
+        if (demandPx <= widthPx) return 1.0f;
+        if (fuse <= 1 || braidLoad((float) fuse, widthPx, g) <= demandPx) return Math.max(1.0f, (float) fuse);
+        float lo = 1.0f;
+        float hi = (float) fuse;
+        for (int step = 0; step < 14; step++) {
+            float mid = 0.5f * (lo + hi);
+            if (braidLoad(mid, widthPx, g) <= demandPx) lo = mid;
+            else hi = mid;
+        }
+        return lo;
+    }
+
+    /**
+     * [v41-braid-capacity] Display px a woven cross-section of n threads occupies: thread
+     * widths (2R_k = widthPx * scale_k, flow shares f_k = (g/n)*smoothstep fade) plus one
+     * minimum dry bar per fading-in thread - the constraint the v40 count law lacked (threads
+     * separated by exposed bars are what makes a braid a braid). Continuous form by design:
+     * the stamp-pass radius floor is a resolution guard at write time, not part of the equation.
+     */
+    private static float braidLoad(float nThreads, float widthPx, float g) {
+        float sumScale = 0.0f;
+        float sumFade = 0.0f;
+        int kMax = (int) Math.ceil(nThreads);
+        for (int k = 1; k < kMax; k++) {
+            float fade = smoothstep(clamp01(nThreads - k));
+            if (fade <= 0.0f) break;
+            sumScale += (float) Math.pow((g / nThreads) * fade, BRAIDED_THREAD_SHARE_EXP);
+            sumFade += fade;
+        }
+        float mainScale = (float) Math.pow(Math.max(0.0f, 1.0f - (g / nThreads) * sumFade), BRAIDED_THREAD_SHARE_EXP);
+        return widthPx * (mainScale + sumScale) + BRAIDED_BAR_MIN_PX * sumFade;
     }
 
     /**

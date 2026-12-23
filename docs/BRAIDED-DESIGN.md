@@ -382,3 +382,58 @@ properties 三键激活 (预留块注释改实装说明, 双语); gradle 版本�
 ### 施工状态 (2026-12-24)
 
 v40 已按本节施工完成: commit 54aba1a (FRN / HydrologyProvider / Config / properties + gradle 230.1.11.0, +327/−22); 构建绿 4m25s (构建机 DNS 抖动, --offline 走本地缓存兜底); TEST 实例已换 jar (v39 转 .bak-v40 备份). 修正记录 3 的三处出入已回写本节. 待办: max 游戏内过目 — 门 > 0 域两档 (山溪峡谷: 退化单股贴中线 / 宽砾石谷: 2-3 股 + 干心滩), C 域 0.05-0.15.
+
+---
+
+## Phase 2.5 容量方程重构 (2026-12-24, max 判决)
+
+max 否决 v40 股数律, 原话: "一个正常的系统要靠上限才能正常运行吗,这是算法有问题,上限和下限的意义是超出这个范围会出错"。
+
+v40 的 N = clamp(1 + g*(B/W - 1)/1.5, 1, cap) 是无界经验式, 全靠 braided_threads 钳位收尾 - 钳位在替公式背锅。一个靠上限维持体面的算法本身就是缺陷算法: 上限只应在"超出即出错"的病态场景存在, 正常地形永不触碰。
+
+### 股数方程 (替换经验式+钳位)
+
+N 由容量约束解出, 不再钳位:
+
+- 需求 (display px): demand = W + g*(B - W), W = 母河显示宽 (2*displayRadius), B = 谷底预算 (leftPx+rightPx)。能量加权: g -> 0 时 demand -> W -> N -> 1 连续退化 (修掉 v40 小 g 细纱股失控); g = 1 用满谷。
+- 占用 (display px): LHS(N) = W*[f0^0.4 + sum_k fk^0.4] + b*sum_k fade_k
+  - f_k = (g/N)*smoothstep(clamp01(N-k)), v40 份额律不动 (侧股随 N 连续淡入)
+  - f_0 = 1 - sum f_k (流量份额守恒; 半径解不出的股跳过, 份额回主股)
+  - b = BRAIDED_BAR_MIN_PX = 1.0 px: 每个活跃侧股一条最小干滩。这是辫状河的定义性约束 (股间露干滩才算辫状), v40 完全缺失。
+  - 跳过判据与盖章循环同一条 (scale*sectionRadius < 最小河渠半径地板): 方程解与落盘一致。
+- LHS 单调递增 (宽度项非减 + 滩项严格增) -> demand > W 时二分 16 次, 唯一根, 天然有界, 无人拍数字。
+- braided_threads 降级为保险丝: LHS(cap) < demand 时 N = cap, 谷要的比保险丝多, 欠填 = 滩自动比 b 宽 (优雅降级)。默认 24, 钳 0..64, 正常地形碰不到。
+
+### 槽位几何 (替换 v40 sin 相位槽)
+
+v40 股位 = sin(2*pi*(phase + k/cap)) 有两个病: 相位均匀时 sin 值域往两端聚堆 (反正弦分布), N 大时两侧堆股中间空; cap >> N 时活跃股相位挤在窄带 (v40 潜伏缺陷, cap=3 时未显)。
+
+- 主股槽 0 = 中心线; 侧股 k 奇数右 / 偶数左, 交替向外铺槽。
+- 槽位 (股中心距中心线, display px): slot_k = R_main + b + R_k + sum(同侧更内股 j: 2*R_j + b)。
+- 侧压缩: c_side = min(1, budget_side / D_side), 整侧等比。demand <= B 保证对称谷零压缩; 不对称谷的约束侧股合并成带 - 谷壁挤压的物理表现。
+- 摆动: delta_k = slot_k + sway_k*sin(theta_k), sway_k = sway_fraction * d_k (d_k = 与同侧邻股的槽距); theta_k = 2*pi*(noise + 0.5*(sideIndex mod 2)) - 同侧相邻反相, 周期性合流 (滩淹成深水道) 与展开 (滩加宽), 编织动力学涌现, 零特判。
+- 摆动钳制 <= budget_side - slot_k - R_k (沿 v40 预算边界纪律, 负值钳 0 = 该股不摆)。
+- 主股摆动乘 smoothstep(clamp01(N-1)): N=1 时摆 0, 与 v39 逐位一致 (构造性恒等)。
+- 编织波长 < meander_min_wavelength_px 时摆 0 (v40 解像度纪律沿用, 小河诚实单股)。
+
+### 键语义变更
+
+| 键 | v40 | Phase 2.5 |
+|---|---|---|
+| river.braided_threads | 形态上限, 默认 3, 钳 0..8 | 保险丝, 默认 24, 钳 0..64; 0/1 = 织辫关 (逐位 v39) |
+| river.braided_thread_amplitude_widths | 摆动幅度 (显示河宽倍数), 默认 1.0 | 退役 |
+| river.braided_thread_sway_fraction | - | 摆动幅度 = 槽距分数, 默认 0.35, 钳 0..0.5 (0.5 = 相邻股可摆到重叠, 合流带上限) |
+| river.braided_thread_wavelength_widths | 编织波长 (显示河宽倍数) | 不动 |
+| river.braided_belt_fraction_min | 辫带占比下限 | 不动 |
+
+### 缓存身份与版本
+
+ALGORITHM_VERSION 40 -> 41 (股数/槽位几何全变, 老盘重生成); DISK_FORMAT 15 不动 (布局同: 1 int + 3 float, 振幅槽位的语义改为 sway 分数, 重生成由 ALGO 版本管)。mod 版本 230.1.12.0 (仅 1.20.1 树)。
+
+### 恒等回退链
+
+braided_threads <= 1 -> braided = null -> v39 原路 (v40 语义不动); 门 g = 0 -> weaveChannelSample 入口早退直调母章 stamp (v40 不动); N = 1 (demand <= W) -> 主股 scale=1 槽 0 摆 0 = v39 逐位。
+
+### 施工标定点 (授权内定, 报告明示)
+
+b = 1.0 px (一格最小干滩, 渲染后可校); sway 默认 0.35 (槽距的三分之一强, 编织可见不糊); threads 默认 24 (远超任何真实谷的需求, 纯保险丝位)。

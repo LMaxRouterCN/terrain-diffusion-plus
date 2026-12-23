@@ -195,9 +195,13 @@ tag: terrain-diffusion-mc，td情报，坑
 tag: td情报, terrain-diffusion-mc, 架构决策, 用户偏好
 <!-- END:044 -->
 <!-- ID:045 -->
-TD fork 构建配方 (2026-11-10实证, 2026-12-05补充, 2026-12-11 v27构建再实证+结案): buildForgeWindows 任务必须在 versions\1.20.1 为根的上下文跑(fork 根 cwd 下报 "Task not found"); 两种等效姿势: ①Set-Location versions\1.20.1 后直接 gradlew.bat ②任意位置 gradlew.bat -p versions\1.20.1, wrapper 用 fork 根那份; 产物在 versions\1.20.1\forge\build\libs\。任务名结案: 是根 build.gradle 里 terrainDiffusionBuildVariants 映射(taskSuffix:'Windows'等)动态拼出来的, 字面量 grep 零命中是必然, 不在 applied script。settings.gradle 按任务名智能 include: 任务名含 forge/fabric 字样只 include 对应 loader(跳过 Fabric Loom 配置加速), 含 build/assemble 等全量词才双 loader。env 四件套: TD_MIRROR=1 / GRADLE_USER_HOME=F:\MOVED\.gradle / JAVA_HOME=E:\Java\Zulu\zulu-17 / TEMP=TMP=D:\temp。构建时长约 2.5 分钟(2026-12-11 实测 2m43s)。
-[2026-12-05补充] 单独验证公共模块: 同配方下跑 :common:compileJava 即可(43s)。注意: compileJava依赖createMinecraftArtifacts(NeoForm运行时), 冷缓存下 --offline 会因缺 asm-commons-9.5 / commons-collections-3.2.2 失败, 联网跑一次补齐缓存(F:\MOVED\.gradle)后即可离线。另: 编译前有 terrainDiffusionSyncCommonMainJavaOverlay 任务, 把fork根 common/ 的源码同步到 versions/1.20.1/common/——改公共代码只改fork根 common/ 即可。
-tag: 构建坑，terrain-diffusion-mc, buildForgeWindows, gradle
+TD fork 构建配方·终版 (2026-11-10实证, 12-05/12-11补充, 12-23 v40终裁): 任务 buildForgeWindows 必须在 versions\1.20.1 上下文跑, 两种等效姿势: ①Set-Location versions\1.20.1 后 gradlew.bat ②任意位置 gradlew.bat -p versions\1.20.1 (wrapper 用 fork 根那份); 产物 versions\1.20.1\forge\build\libs\。settings.gradle 按任务名智能 include: 任务名含 forge/fabric 字样只 include 对应 loader(跳过 Fabric Loom 加速), 含 build/assemble 等全量词才双 loader。改公共代码只改 fork 根 common/ (terrainDiffusionSyncCommonMainJavaOverlay 同步进 1.20.1 树)。
+[2026-12-23 v40 终裁] 三路线判决:
+(A) 在线全量: TD_MIRROR=1 + GRADLE_USER_HOME=F:\MOVED\.gradle + JAVA_HOME=E:\Java\Zulu\zulu-17 + TEMP=TMP=D:\temp — 12-23夜撞墙: maven 域 DNS 抽风(forge maven UnknownHostException, 记忆112) 且 F:\MOVED home 缓存旧需联网补; TD_MIRROR 防的是 neoforged SNI 死墙(在线时必须)。
+(B) 离线默认home(当前最优): 不设 GRADLE_USER_HOME 不设 TD_MIRROR + JAVA_HOME + TEMP/TMP + --offline — 12-23 23:08 实证绿(4m25s)。默认 home C:\Users\LLL95\.gradle 缓存全(mcp_config-1.20.1.zip 在 caches\forge_gradle\maven_downloader\, 12-23凌晨 v39 在线构建 8m47s 已把网络依赖全填入默认 home)。前提: 无新依赖(纯 Java 改动); 有新依赖 → offline 失败回路线 A。
+(C) 假命令(作废勿抄): 根 gradlew + :versions:1.20.1:build — build-v39.py 里这条从未跑通(根 settings.gradle 9 行无 include, :versions 永远 not found); v39 jar 实际由 A 类配方产出。教训: 抄旧脚本命令前先验证其真实性, 以 jar 时间戳+日志对账, "文件里写着" 不等于 "跑通过"。
+战术(记忆112): DNS 抽风时 DoH(doh.pub) 拿真IP → hosts 预填 → 构建过, forge maven 挂 Cloudflare 吃 hosts; 平时构建 up-to-date 不碰网, 改源码强制重跑才真解析依赖(记035/088) — "平时能过"不等于"网络健康"。
+tag: 构建坑, terrain-diffusion-mc, buildForgeWindows, gradle
 <!-- END:045 -->
 <!-- ID:046 -->
 TD 种子架构 (2026-11-10 D5-U4 实测二次反转后修正): 管线随机源全链条吃 seed (coarse L195 seed / L211 seed+1, latent seed+5819/5820, decoder seed+5819, 均为管线seed+用途偏移, 接线本身健康)。**2026-11-10 04:1x max 实测: codec 修复后存读不崩 (codec 案结案), 但新世界地形+出生点与旧世界全同 → "level.dat 写残致 seed 复用/两案合并"结论被实测推翻, 种子案独立重开**。铁证: 地形+spawn 全同 = pipeline 眼中 seed 恒定。分水岭 = max 对两个世界各输 /seed 对报 (seed 同=创建侧, seed 异=传递链断)。新嫌疑: ①两世界 seed 本就相同 ②pipeline 构造时 seed 来源 (biome source ctor?) ③init/setSeed 触发时机晚于地形/spawn 计算 ④静态单例不随世界重建 ⑤config 固定 seed 项。**新雷: fork 根下 common/ 与 versions\1.20.1\common/ 双源码副本, 构建用后者, D5-U1/U2 侦查读的是前者, 同步性 D5-U4 hash 钉死中**。磁盘缓存 TileKey 含 seed 无污染 (此结论不受影响)。
@@ -734,3 +738,27 @@ tag: 网络环境, 构建坑, td情报
 2026-12-23 README待办区过期条目清单(terrain-diffusion-mc主仓库README.md第43/44/45条): ①"dh生成的区块没有水和地物,只有地形"——已由tdh(Terrain Diffusion Horizons)解决,tdh主功能即地物+结构异步生成+水面翻译(源码TdDhWorldGenerator/TdSurfaceBlockMap/TdFlowerMap/TdBiomeDecorator); ②"尝试做个给dh用的加速模组"——tdh本尊,12-05结案(记忆072); ③"河床非常崎岖突起"——v37已修(石柱/塘族, ALGO37取深+溃塘)。待办清理时这三条应删或标已实现。另: tdh河流水面依赖TDP fork, 原版TD降级(无水面/群系色调), 项目最新1.2.1。
 tag: terrain-diffusion-mc, tdh情报, README待办过期, 坑
 <!-- END:163 -->
+<!-- ID:164 -->
+[2026-12-23 v39遥测第一轮] FRN校准日志的boost字段=v25老峡谷束窄增益(boost[idx]数组, FRN约L2246), 不含v39辫状门信号——门只经wdr/depth字段间接可见(L2244 logged WDR含门增益)。实测28窗(种子1126494689799406009)boost全1.00曾被误读为门静默失效, 实际门活着: 窗口1 slope max 0.546格 flow钳1.0→ratio 6.07>1.5→gate=1; log slope与门输入同为reachSlope调用(L2238≡L2192逐参一致)。C=0.09下门只开陡尾(中位格ratio≈0.39)。坑: min/med/max为各字段独立排序的边缘值, 无联合分布, 不能用marginals校C绝对值(探针D8坡域vs reachSlope域差1.5-1.7x悬置)。校准仪器: log-only轴值直方图补丁(提案中)。
+tag: td情报, terrain-diffusion-mc, 河流形态, 校准, 坑
+<!-- END:164 -->
+<!-- ID:165 -->
+[2026-12-24 v39遥测校准结案] 探针vs游戏域差测法三坑: ①分布对比(med/max逐窗比)被格子集合差双重污染——探针全湿格(mask>=140, 含源头格A~1-4格)vs游戏channelCells(河网络主干), A轴差1000x, S轴源头陡坡格(max 0.8)在游戏根本不统计→非干流窗的S比全是噪声; 唯一有效信号=干流主导窗的med比(B河窗1.01) ②A轴截断差: 游戏flow(57.8km2)超单盘+halo物理上限(~39-49@r0.37)=游戏汇流跨盘缝合, 探针单盘截断系统性低估大河→探针C_needed偏保守 ③域差数有仪器代差: Phase0记"1.5-1.7x"是旧版一步D8床坡测的, 现行探针200步链坡(~1km基线)对齐reachSlope量级后域差收敛~1x——引用旧域差数前必查探针版本。v39盘头fmt14布局变更: 105/113偏移不再读originI/J(读出乱数), 升级探针读v39盘前需重钉头部。工具: lab47-domain-diff.py(tools\shoreline-lab), 运行输出lab47-run-20261223.txt, 28校准行归档calib-28win-20261223.txt。
+tag: td情报, terrain-diffusion-mc, 河流形态, 校准, 方法论, 坑
+<!-- END:165 -->
+<!-- ID:166 -->
+[2026-12-24] BRAIDED-DESIGN.md 覆盖事故 (已复原, 教训存档):
+根因: 文档手术用 IndexOf 定截断点时, 标记串从全串 "## Phase 2 — 多股织辫" 缩短为 "## Phase 2 —", 短前缀误中原文档自身骨架标题 "### Phase 2 — 多线程织辫" (IndexOf 从第二个#起匹配 "## Phase 2 —" 子串), 截断点前移 ~5.7k 字符, HEAD 的骨架 Phase2 节/风险清单/拍板记录/Phase 0 标定结论/Phase 1 实装设计终版 (213 行) 被新章节整段替换。事故前两轮用全串安全, 因为骨架标题文本 ("多线程织辫") 与新章节标题 ("多股织辫") 不同, 全串互不误中; 第三轮缩短标记后碰撞。
+显性信号: Set-Content 回执长度 14159→7539, 但新章节比被替换章节更长 → 长度反常缩水是唯一的报警信号, 当轮抓住了。
+复原: git show HEAD:file 取全文 + 盘上新章节 substring 拼合, 探针校验关键锚点回归。git diff --stat (+57/−213) 坐实丢失范围。
+铁律 (永久生效):
+1. 文档手术的截断标记必须用全串唯一锚 (长到不会误中任何无关标题), 禁止短前缀 IndexOf。两候选标题共享前缀 "## Phase 2 —" 时尤甚。
+2. Set-Content 截断重写后必须校验长度增量方向: 期望变长却变短 = 立即停手诊断。
+3. 改动前 git 状态必须是 clean 或至少该文件已提交 — 本次 HEAD 恰好带 v39 提交才救回来; 若未提交则丢真数据。
+适用面: 所有 md/json/properties 文本手术, 不限于设计稿。
+tag: td情报, terrain-diffusion-mc, 坑, 教训, 方法论, 构建坑
+<!-- END:166 -->
+<!-- ID:167 -->
+[2026-12-24] 辫状河股数算法重构判决 (Phase 2.5): v40 的 N=clamp(1+g·(B/W−1)/1.5,1,cap) 是无界经验式靠 braided_threads 钳位收尾, max 否决, 原话: "一个正常的系统要靠上限才能正常运行吗,这是算法有问题,上限和下限的意义是超出这个范围会出错" — 上下限只应在超范围即出错的病态场景存在, 正常地形永不触碰。判决 (max 原话 "干吧,braided_threads给大"): N 改由容量约束方程解出 — 主股宽+(N−1)·侧股宽+滩宽和 = 谷底预算B, 左边随N单调递增, 二分解, 天然有界永不发散; g→0 时方程无根→N=1 自然退单股(零特判)。braided_threads 降级为纯保险丝(默认给大)。教训: 靠钳位维持体面的公式=缺陷公式; 钳位应是错误防线不是形态约束。连带: 股位置从 sin 相位改为槽位几何(主股恒中心线,侧股左右交替外铺,振荡=槽距分数×g), 因 sin 相位槽 k/cap 在 cap>>N 时活跃股相位聚堆(v40 潜伏缺陷, cap 默认 3 时未显)。
+tag: td情报，terrain-diffusion-mc，辫状河，架构决策，max拍板，教训
+<!-- END:167 -->
