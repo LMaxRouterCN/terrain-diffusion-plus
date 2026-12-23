@@ -797,3 +797,14 @@ W>173m 的河无条件被钳 ⇒ W=1000m 时 R=350m=0.35W（弯道半径小于�
 - 两门 slope 域: v38 门=tangent 走链(shapeReaches), 辫状门=reachSlope(channelDepths, C=0.09 标定域); 同判据两测量域, 各域标定不冲突; γ 共享 river.meander_gate_flow_exp。
 - 构建 :forge:build 8m47s 绿(裸 build 触发 fabric loom 下载, 带 loader 前缀只配 forge); 部署 TEST mods, v38 jar→.bak-v39。
 - 挂账: 遥测校准(部署后日志 grep 校准行 gate 分布校 C 绝对值, 探针 D8 坡域 vs reachSlope 域差 1.5-1.7x); Phase 2 织辫未动等 max 发令。设计稿 docs/BRAIDED-DESIGN.md 当前状态段+施工记录章已同步。
+## 2026-12-24 v41 辫状河 Phase 2.5 容量方程重构施工完成 (max 判决: "一个正常的系统要靠上限才能正常运行吗,这是算法有问题,上限和下限的意义是超出这个范围会出错" + "干吧,braided_threads给大")
+- 病根: v40 股数律 N = clamp(1 + g*(B/W-1)/1.5, 1, cap) 是无界经验式靠 braided_threads 钳位收尾, 钳位替公式背锅; 正常地形被 cap=3 硬砍, 违反"由条件决定"原则。
+- 修法: N 改由容量约束方程解出 - 需求 demand = W + g*(B-W) (能量加权, g->0 连续退单股), 占用 LHS(N) = 股宽和(W*[f0^0.4+Σfk^0.4]) + 滩宽和(b*Σfade, b=1px 最小干滩, v40 缺失的辫状定义性约束); LHS 单调递增 -> demand>W 时二分 14 次得唯一根, 天然有界零钳位。
+- braided_threads 降级保险丝: 默认 3->24, 钳 0..64, 仅 LHS(cap)<demand 的病态谷触碰(欠填=滩更宽, 优雅降级); 正常地形永不接触。
+- 槽位几何替换 sin 相位槽(反正弦分布两端聚堆 + cap>>N 相位挤压双病): 主股恒中心线槽0, 侧股奇右偶左交替外铺, 槽=前股外缘+滩+R; 逐侧压缩 c=min(1, budget/D) 表现谷壁挤压; 摆动=槽距分数×sin, 同侧相邻反相(合流淹滩/分离开滩涌现), 钳预算边界; 主股摆×smoothstep(N-1) 保 N=1 时与 v39 逐位一致。
+- 键改: braided_thread_amplitude_widths 退役 -> braided_thread_sway_fraction (默认0.35, 钳0..0.5); BRAIDED_THREAD_SPACING_WIDTHS 常量删除 -> BRAIDED_BAR_MIN_PX=1.0px; wavelength/belt_fraction_min 不动。
+- 施工: apply-v41.py 七组手术(FRN weaveChannelSample 整体重写+braidDemand/braidLoad 新方法 / Config / HP / properties) + finish-v41.py(gradle 等长替换被 no-op 守卫误拦的补刀) + apply-v41-design.py(设计稿 Phase 2.5 节); 全仓残留终检零。坑: save() 长度守卫不认等长替换; theta 行 double->float 漏强转首发编译红, 修复后绿。
+- 版本: ALGO 40->41(老盘自动重生成), DISK_FORMAT 15 不动(布局同, 振幅槽位语义改由 ALGO 管), 230.1.12.0 仅 1.20.1 树。
+- 构建: :forge:build --offline 默认home 路线; 部署 TEST 实例旧jar转.bak-v41; 实例配置 braided_threads 3->24 手改(backfill 不改已有键)。
+- 待验证环: max 开游戏 -> 宽谷段辫状股数由容量涌现(不再 3 股封顶) -> 窄谷/小河自动单股 -> 滩宽与编织观感校形(b=1px 与 sway=0.35 是施工标定值, 可校)。
+- 自检轮 (2026-12-24 00:55): 探针 tools/probe-v41-consistency.py (675 样本) 证伪设计稿旧句 "方程解与落盘一致": 29.5% 样本侧股被半径地板跳过 (集中在低分辨率/小河: 1m/px, 母河半径 0.75px), 盖章退单股是预期行为 - 方程在连续域解 N ("想要几股"), 渲染地板决定 "画得出几股", 分层正确。否决备选方案: 地板判据塞进 braidLoad → LHS 对 N 失单调 (220800 步扫描 62348 次违反) + 全股不可画时 load≡W 成平台 → 保险丝分支把 1.5px 小河解成 N=24, 双重死刑。设计稿 L403 已改为事实陈述。悬决: 主股摆动权重 smoothstep(N-1) 在 "侧股全被地板跳过" 时仍 = 1 → 1.5px 小河主股摆 ~0.6px, 与 v39 逐位恒等承诺冲突; A 案 = 无活跃侧股时摆权重归零 (语义: 摆是股间相互作用, 无侧股无辫) / B 案 = 接受亚像素摆动, 待 max 拍板。
