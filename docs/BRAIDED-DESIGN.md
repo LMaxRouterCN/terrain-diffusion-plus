@@ -330,10 +330,11 @@ properties 三键激活 (预留块注释改实装说明, 双语); gradle 版本�
 - 逐侧钳位: s = clamp(min(振幅需求, 该侧预算 − R_t), ≥0); Δ>0 用右预算, Δ<0 用左预算; R_t = 该股显示半径. 股缘 (|Δ|+R_t) 恰好贴预算界.
 - 振幅需求 = river.braided_thread_amplitude_widths × W显示; λ_px = river.braided_thread_wavelength_widths × W显示 (W显示 = 2 × radius × K, 格 px, 与 v28 蜿蜒波长同约定); λ_px < river.meander_min_wavelength_px → 振幅归零 (网格不可解像, 小河诚实降级).
 - 谷底预算 (shapeReaches 算好持久化, 仅门 > 0 格计算 — 域稀有, 成本可忽略; 单位与 v28/v29 蜿蜒偏移场同约定, K 缩放格 px):
-  rawLeft/Right = min(river.braided_belt_fraction × floorPx × K, scanValleySide(±perp, MEANDER_CLIMB_M × K 的爬升界)) − |该格实际蜿蜒偏移|;
+  rawLeft/Right = min(beltFrac(g) × floorPx × K, scanValleySide(±perp, MEANDER_CLIMB_M × K 的爬升界)) − |该格实际蜿蜒偏移|;
+  beltFrac(g) = lerp(river.braided_belt_fraction_min, 1.0, g) — g 加权动态分数 (max 拍板 2026-12-24, 原话: 这个braided_belt_fraction不应该动态吗,现实是什么样的 / 行,干吧). 现实主控 = 谷宽约束 / 推移质供给 / 流量变率, 均非固定谷底占比; 引擎代理 = g (坡度流量功率, 深辫段 = 高能 = 铺满). 文献: 辫状河占满自身辫带 >50%, 单股 ~1%; 静态 0.42 系河曲带启发式借值, 无辫状河文献依据, 弃.
   再 smoothAlongReach 4 遍去毛刺 → braidLeftPx / braidRightPx.
   预算共享语义 (v32 第二频带先例): 去蜿蜒门与辫状门共轴, 辫状域方向上蜿蜒被压 → 预算富余; 过渡带按实扣 |蜿蜒偏移|, 两门阈值是否精确对齐都不影响正确性.
-- 涌现行为 (零特判): 宽砾石谷 (floorPx ≳ 5r) → B/W 大 → N 高 + 相邻股分离 > 2·R_t → 干心滩露头; 窄峡 (floorPx ≲ 2.8r) → B/W ≤ 1 → N = 1 且预算钳死位移 → 单股贴中线 — 基岩峡不容辫, 物理上真.
+- 涌现行为 (零特判): 宽砾石谷 → beltFrac(g)·floorPx 大 → B/W 大 → N 高 + 相邻股分离 > 2·R_t → 干心滩露头; 窄峡 → B/W ≤ 1 → N = 1 且预算钳死位移 → 单股贴中线 — 基岩峡不容辫, 物理上真. (阈值随 g 滑动: 静态 0.42 时代的 5r/2.8r 示意数字作废; 同一条谷, 深辫段比边缘段铺得开.)
 - K 自洽: 预算/振幅/波长/股半径全部在同一 K 缩放格 px 约定下, B/W 无量纲 → 放大镜下辫形比例与 N 都不变 (骨架风险 3 "K30 打架" 关闭).
 - 切线/岸调制: 股共享母切线; v31 岸噪声按各股章心独立采样 (涌现).
 
@@ -347,7 +348,7 @@ properties 三键激活 (预留块注释改实装说明, 双语); gradle 版本�
 
 ### 配置 + 缓存身份
 
-- 新键: river.braided_threads (int, 默认 3 = 上限, 0/1 = 关, 上限 8; 物理容纳量在域内通常 ≤3, 宽谷尾要 5+ 股才需上调), river.braided_thread_amplitude_widths (float, 默认 1.0), river.braided_thread_wavelength_widths (float, 默认 6.0), river.braided_belt_fraction (float, 默认 0.42). 落盘 common/src/main/resources/terrain-diffusion-mc.properties (v39 键同文件, 双语注释惯例).
+- 新键: river.braided_threads (int, 默认 3 = 上限, 0/1 = 关, 上限 8; 物理容纳量在域内通常 ≤3, 宽谷尾要 5+ 股才需上调), river.braided_thread_amplitude_widths (float, 默认 1.0), river.braided_thread_wavelength_widths (float, 默认 6.0), river.braided_belt_fraction_min (float, 默认 0.25, g 加权动态分数的下限; 上限物理即 1.0, 不给键). 落盘 common/src/main/resources/terrain-diffusion-mc.properties (v39 键同文件, 双语注释惯例).
 - 复用 v39 的 C / transition / boost / γ — 股只在门 > 0 处活动, 判别域不变.
 - HydrologyProvider: ALGORITHM_VERSION 39→40, DISK_FORMAT_VERSION 14→15 (identity 块 +1 int +3 float), TileKey 四新字段 + 读写盘对应扩, 版本 230.1.10.0 → 230.1.11.0 (仅 versions/1.20.1/gradle.properties; 1.21.x 树 2.3.0 不动).
 
@@ -373,5 +374,5 @@ properties 三键激活 (预留块注释改实装说明, 双语); gradle 版本�
 ### max 决策点
 
 1. [已拍 2026-12-24] 股数由条件决定 (max 原话: "所以说他应该由条件决定而不是填多少就是多少") → 动态 N 进稿, braided_threads 变上限语义.
-2. braided_belt_fraction 独立新键 (默认 0.42) 还是复用 meander_valley_fraction? 押独立键 — 显式优于隐式耦合.
-3. 拍板后按本节施工, 施工中若发现与本节冲突的代码事实, 停下来改稿再动.
+2. [已拍 2026-12-24] 独立键 + 动态分数 (max 原话: 这个braided_belt_fraction不应该动态吗,现实是什么样的 → 行,干吧): 键 = braided_belt_fraction_min (默认 0.25), 分数 = lerp(min, 1.0, g); 独立于 meander_valley_fraction, 辫带/河曲带两系统解耦.
+3. [已拍 2026-12-24 开工] max 原话: 行,干吧. 按本节施工, 施工中若发现与本节冲突的代码事实, 停下来改稿再动.
