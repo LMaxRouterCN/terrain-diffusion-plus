@@ -2242,8 +2242,25 @@ public final class FluvialRiverNetwork {
                 // lower surface), the update is a guaranteed no-op. The unlocked reads are
                 // safe for the same monotonicity reason: a stale (smaller) value can only
                 // cause a redundant locked call, never a wrong skip.
+                // [v42-determinism 2026-12-24] that no-op proof covers only the monotone trio,
+                // but updateChannelCell has since grown four more writes that do NOT follow the
+                // section winner: waterSurface (independent running max, v30), riverSurfaceMin
+                // (independent running min, v37) and the channelRadius/channelDepth max-merges.
+                // A weak-section sample carrying a lower or higher surface can still contribute
+                // and must not be skipped: the lost surface was the workers>1 checksum drift
+                // (and a deterministic loss even at workers=1). The radius/depth shield cannot
+                // ride on load monotonicity either - normalizedLoad saturates at 1.0 above
+                // 18x MIN_VISIBLE_FLOW while the radius keeps growing downstream. Each extra
+                // conjunct matches exactly one write; every field read here is monotone
+                // (max-merge fields only rise, the min field only falls), so a stale value can
+                // still only produce a redundant locked call, never a wrong skip. A NaN surface
+                // writes nothing to either surface field, so its conjunct is short-circuited; a
+                // NaN target field compares false and forces the locked first write.
                 boolean channelNoop = section <= 0.0f
-                        || (section < profile[target] && normalizedLoad <= load[target]);
+                        || (section < profile[target] && normalizedLoad <= load[target]
+                        && radius <= channelRadius[target] && depth <= channelDepth[target]
+                        && (!Float.isFinite(surface)
+                        || (surface <= waterSurface[target] && surface >= riverSurfaceMin[target])));
                 if (channelNoop && valleyValue <= valley[target]) continue;
                 if (locks == null) {
                     updateChannelCell(target, section, normalizedLoad, surface, boost, radius, depth, valleyValue,
